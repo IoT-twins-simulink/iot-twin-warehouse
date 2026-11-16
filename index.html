@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="面向仓储中心的多元一体化物联网综合管理系统 — 三维数字孪生（Vite + Vue 3 + Tauri）">
+<title>智慧仓储中心 · 数字孪生 V4.0</title>
+<link rel="icon" type="image/png" href="/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+<script>
+/* 早期错误钩子：Vue / 引擎脚本异常都直接显示在载入页，避免静默白屏 */
+window.addEventListener('error', function (e) {
+  var el = document.getElementById('loadingStep');
+  var msg = '脚本错误：' + (e.message || '未知') + ' @ ' + String(e.filename || '').split('/').pop() + ':' + (e.lineno || 0);
+  if (el) { el.textContent = msg; el.style.color = '#ff9a3c'; }
+  if (window.console) console.error(msg);
+});
+window.addEventListener('unhandledrejection', function (e) {
+  var el = document.getElementById('loadingStep');
+  if (el) { el.textContent = '异步错误：' + (e.reason && e.reason.message ? e.reason.message : e.reason); el.style.color = '#ff9a3c'; }
+});
+</script>
+</head>
+<body>
+<div id="root"></div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

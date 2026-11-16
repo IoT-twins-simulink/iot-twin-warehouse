@@ -1,0 +1,44 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "智慧仓储中心",
+  "version": "4.0.0",
+  "identifier": "com.iotcontest.warehouse.twin",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "智慧仓储中心 · Vue/Tauri 数字孪生 V4.0",
+        "width": 1600,
+        "height": 960,
+        "minWidth": 1100,
+        "minHeight": 700,
+        "center": true,
+        "resizable": true,
+        "fullscreen": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/icon.ico",
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png"
+    ],
+    "category": "Utility",
+    "shortDescription": "智慧仓储中心三维数字孪生",
+    "longDescription": "面向大型货仓的物联网综合管理系统：写实 3D 场景、自定义设备部署、机房数据大屏，并通过 WebSocket 与本地串口接入实机数据，把接收内容打印到终端 / 日志文件 / 控制台面板。"
+  }
+}

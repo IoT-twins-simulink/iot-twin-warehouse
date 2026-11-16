@@ -1,0 +1,16 @@
+{
+  "files.eol": "\n",
+  "files.trimTrailingWhitespace": true,
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/dist": true,
+    "**/src-tauri/target": true
+  },
+  "files.exclude": {
+    "**/src-tauri/target": true
+  },
+  "rust-analyzer.linkedProjects": [
+    "./src-tauri/Cargo.toml"
+  ],
+  "editor.formatOnSave": false
+}

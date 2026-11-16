@@ -1,0 +1,47 @@
+[package]
+name = "iot-twin-warehouse"
+version = "4.0.0"
+description = "智慧仓储中心 · Vite + Vue 3 + Tauri/Rust 三维数字孪生与 WebSocket / 本地串口数据接入"
+authors = ["物联网设计大赛"]
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+name = "iot_twin_warehouse_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+# ---- 官方插件 ----
+# 单实例：二次启动时聚焦已有窗口
+tauri-plugin-single-instance = "2"
+# 窗口状态：记忆尺寸 / 位置
+tauri-plugin-window-state = "2"
+# 原生对话框：日志另存为
+tauri-plugin-dialog = "2"
+# 系统通知：告警遥测实时提醒
+tauri-plugin-notification = "2"
+# 开机自启：托盘菜单可切换
+tauri-plugin-autostart = "2"
+# 打开路径 / URL：定位日志文件
+tauri-plugin-opener = "2"
+
+# WebSocket 客户端：rustls 为纯 Rust TLS，Windows 无需 OpenSSL，可同时连 ws:// 与 wss://
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
+futures-util = { version = "0.3", features = ["sink", "std"] }
+
+# 本地串口（Windows COM / Linux ttyUSB / macOS cu.*）
+serialport = "4"
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
