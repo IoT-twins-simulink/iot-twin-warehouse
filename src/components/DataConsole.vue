@@ -1,5 +1,5 @@
 <script setup>
-/* 数据接入控制台：沿用 bridge.css 的视觉体系，交互全部走 useIot 组合式函数 */
+/* 数据接入控制台：WS / TCP / 串口 + 数据源模式 + 告警/历史入口 */
 import { computed, nextTick, ref, watch } from 'vue';
 
 const props = defineProps({
@@ -10,7 +10,9 @@ defineEmits(['close']);
 
 const minimized = ref(false);
 const wsUrl = ref(props.iot.status.ws_url || 'ws://127.0.0.1:9001');
-const wsSendText = ref('');
+const tcpAddr = ref(props.iot.status.tcp_addr || '127.0.0.1:8000');
+const sendTarget = ref('WS');
+const sendText = ref('');
 const serialSendText = ref('');
 const port = ref('');
 const baud = ref('115200');
@@ -18,7 +20,9 @@ const logEl = ref(null);
 let autoScroll = true;
 
 const wsOn = computed(() => props.iot.status.ws_connected);
+const tcpOn = computed(() => props.iot.status.tcp_connected);
 const serOn = computed(() => props.iot.status.serial_connected);
+const alertCount = computed(() => (props.iot.alerts ? props.iot.alerts.length : 0));
 
 watch(() => props.iot.logs.length, async () => {
   await nextTick();
@@ -36,15 +40,21 @@ function onWsBtn() {
   else props.iot.actions.wsConnect(wsUrl.value);
 }
 
+function onTcpBtn() {
+  if (tcpOn.value) props.iot.actions.tcpDisconnect();
+  else props.iot.actions.tcpConnect(tcpAddr.value);
+}
+
 function onPortBtn() {
   if (serOn.value) props.iot.actions.serialClose();
   else props.iot.actions.serialOpen(port.value, baud.value);
 }
 
-function sendWs() {
-  if (!wsSendText.value) return;
-  props.iot.actions.wsSend(wsSendText.value);
-  wsSendText.value = '';
+function send() {
+  if (!sendText.value) return;
+  if (sendTarget.value === 'TCP') props.iot.actions.tcpSend(sendText.value);
+  else props.iot.actions.wsSend(sendText.value);
+  sendText.value = '';
 }
 
 function sendSerial() {
@@ -57,13 +67,19 @@ function portLabel(p) {
   if (!props.iot.isTauri) return p.port_name + (p.manufacturer ? ' · ' + p.manufacturer : '');
   return p.port_name + ((p.manufacturer ? ' · ' + p.manufacturer : '') || ' · ' + (p.port_type || '系统串口'));
 }
+
+const MODES = [
+  { id: 'demo', label: '演示' },
+  { id: 'live', label: '实时' },
+  { id: 'mixed', label: '混合' }
+];
 </script>
 
 <template>
   <div id="iotRoot" class="iot-root" :class="{ hidden: !visible, min: minimized }">
     <section class="iot-panel" aria-label="数据接入控制台">
       <header class="iot-head">
-        <div class="iot-title"><b>09</b> 数据接入 <span>WEBSOCKET / SERIAL</span></div>
+        <div class="iot-title"><b>09</b> 数据接入 <span>WS / TCP / SERIAL</span></div>
         <span class="iot-mode" :class="{ browser: !iot.isTauri }">{{ iot.mode }}</span>
         <div class="iot-head-actions">
           <button type="button" title="最小化 / 展开" @click="minimized = !minimized">—</button>
@@ -78,10 +94,20 @@ function portLabel(p) {
           <button type="button" class="iot-btn" :class="{ on: wsOn }" @click="onWsBtn">{{ wsOn ? '断开' : '连接' }}</button>
         </div>
 
+        <div class="iot-row">
+          <label>TCP 地址</label>
+          <input type="text" spellcheck="false" placeholder="127.0.0.1:8000" v-model="tcpAddr" @keydown.enter="onTcpBtn" />
+          <button type="button" class="iot-btn" :class="{ on: tcpOn }" @click="onTcpBtn">{{ tcpOn ? '断开' : '连接' }}</button>
+        </div>
+
         <div class="iot-row iot-row-sub">
-          <label>WS 发送</label>
-          <input type="text" spellcheck="false" placeholder='例如 {"cmd":"status"}' v-model="wsSendText" @keydown.enter="sendWs" />
-          <button type="button" class="iot-btn" @click="sendWs">发送</button>
+          <label>发送</label>
+          <select v-model="sendTarget" class="iot-target">
+            <option value="WS">WS</option>
+            <option value="TCP">TCP</option>
+          </select>
+          <input type="text" spellcheck="false" placeholder='例如 {"cmd":"status"}' v-model="sendText" @keydown.enter="send" />
+          <button type="button" class="iot-btn" @click="send">发送</button>
         </div>
 
         <div class="iot-row">
@@ -90,7 +116,7 @@ function portLabel(p) {
             <option v-if="iot.ports.length === 0" value="">{{ iot.isTauri ? '未检测到串口' : '无已授权串口 · 点击 + 添加' }}</option>
             <option v-for="p in iot.ports" :key="p.port_name" :value="p.port_name">{{ portLabel(p) }}</option>
           </select>
-          <select v-model="baud">
+          <select v-model="baud" class="iot-baud">
             <option>9600</option><option>19200</option><option>38400</option>
             <option>57600</option><option>115200</option><option>230400</option>
           </select>
@@ -105,19 +131,32 @@ function portLabel(p) {
           <button type="button" class="iot-btn" @click="sendSerial">写入</button>
         </div>
 
+        <div class="iot-mode-row">
+          <span class="iot-mode-label">数据源</span>
+          <div class="mode-seg">
+            <button
+              v-for="m in MODES" :key="m.id" type="button"
+              :class="{ on: iot.dataMode === m.id }"
+              @click="iot.actions.setDataMode(m.id)"
+            >{{ m.label }}</button>
+          </div>
+          <span class="iot-alert-count" :class="{ hot: alertCount > 0 }">告警 {{ alertCount }}</span>
+        </div>
+
         <div class="iot-status">
           <span>WS <i class="iot-dot" :class="{ ok: wsOn }"></i><b>{{ wsOn ? '已连接' : '断开' }}</b></span>
+          <span>TCP <i class="iot-dot" :class="{ ok: tcpOn }"></i><b>{{ tcpOn ? '已连接' : '断开' }}</b></span>
           <span>串口 <i class="iot-dot" :class="{ ok: serOn }"></i><b>{{ serOn ? '已打开' : '断开' }}</b></span>
           <span>接收 <b>{{ iot.rxCount }}</b> 条</span>
           <span class="iot-path">{{ iot.status.log_path }}</span>
         </div>
 
         <div class="iot-log" ref="logEl" @scroll="onLogScroll">
-          <div v-if="iot.logs.length === 0" class="iot-empty">等待数据… 连接 WebSocket 或打开串口后，接收到的每一帧都会打印在这里与控制台。</div>
+          <div v-if="iot.logs.length === 0" class="iot-empty">等待数据… 连接 WebSocket / TCP / 串口后，接收到的每一帧都会打印在这里与控制台。</div>
           <div v-for="l in iot.logs" :key="l.key" class="iot-line">
             <span class="iot-t">{{ l.ts }}</span>
-            <span class="iot-s" :class="l.src === 'SERIAL' ? 'serial' : l.src === 'SYS' ? 'sys' : l.src === 'DEMO' ? 'demo' : ''">{{ l.src }}</span>
-            <span class="iot-d" :class="l.dir === 'ERR' ? 'err' : l.dir === 'TX' ? 'tx' : ''">{{ l.dir }}</span>
+            <span class="iot-s" :class="l.src === 'SERIAL' ? 'serial' : l.src === 'ALERT' ? 'alert' : l.src === 'SYS' ? 'sys' : l.src === 'DEMO' ? 'demo' : ''">{{ l.src }}</span>
+            <span class="iot-d" :class="l.dir === 'ERR' || l.dir === 'WARN' ? 'err' : l.dir === 'TX' ? 'tx' : ''">{{ l.dir }}</span>
             <span class="iot-x">{{ l.text }}</span>
           </div>
         </div>
@@ -125,9 +164,10 @@ function portLabel(p) {
         <div class="iot-foot">
           <button type="button" class="iot-btn" :class="{ on: iot.paused }" @click="iot.actions.togglePause">{{ iot.paused ? '继续' : '暂停' }}</button>
           <button type="button" class="iot-btn" @click="iot.actions.clearLogs">清空</button>
-          <button type="button" class="iot-btn" @click="iot.actions.exportLog">导出 .log</button>
+          <button type="button" class="iot-btn" @click="iot.actions.exportLog">导出日志</button>
+          <button type="button" class="iot-btn" @click="iot.actions.exportHistory">历史 CSV</button>
           <button type="button" class="iot-btn" @click="iot.actions.injectDemo">注入示例</button>
-          <span class="iot-tip">{{ iot.isTauri ? 'Rust 终端 + iot_data.log 同步打印 · 快捷键 I' : '浏览器模式打印到 DevTools Console · 快捷键 I' }}</span>
+          <span class="iot-tip">{{ iot.isTauri ? '终端 + iot_data.log + history.db 同步 · 快捷键 I' : '浏览器模式打印到 DevTools Console · 快捷键 I' }}</span>
         </div>
       </div>
     </section>

@@ -34,6 +34,13 @@
       "command": "python tools/ws_echo_server.py 9001",
       "isBackground": true,
       "problemMatcher": []
+    },
+    {
+      "label": "sim: TCP 数据源",
+      "type": "shell",
+      "command": "python tools/tcp_echo_server.py 8000",
+      "isBackground": true,
+      "problemMatcher": []
     }
   ]
 }

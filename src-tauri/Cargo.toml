@@ -1,6 +1,6 @@
 [package]
 name = "iot-twin-warehouse"
-version = "4.0.0"
+version = "4.1.0"
 description = "智慧仓储中心 · Vite + Vue 3 + Tauri/Rust 三维数字孪生与 WebSocket / 本地串口数据接入"
 authors = ["物联网设计大赛"]
 edition = "2021"
@@ -40,6 +40,9 @@ futures-util = { version = "0.3", features = ["sink", "std"] }
 
 # 本地串口（Windows COM / Linux ttyUSB / macOS cu.*）
 serialport = "4"
+
+# 遥测历史库（SQLite，bundled 免装系统依赖）
+rusqlite = { version = "0.32", features = ["bundled"] }
 
 [profile.release]
 strip = true

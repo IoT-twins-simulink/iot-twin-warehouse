@@ -13,6 +13,10 @@ import { WH } from './namespace.js';
   'use strict';
   var T = THREE, W = window.WH, S = W.state;
   var $ = function (id) { return document.getElementById(id); };
+  /* 数据源模式：demo = 内置模拟；live = 只认真实数据；mixed = 两者都显示 */
+  S.dataMode = S.dataMode || 'demo';
+  S.hasRealSpark = false;
+  S.hasRealData = false;
   var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /* ---------------- 机位 / 传送点 ----------------
@@ -121,6 +125,7 @@ import { WH } from './namespace.js';
     renderer.toneMappingExposure = 0.82;
 
     scene = new T.Scene();
+    W.SCENE = scene;
     scene.fog = new T.Fog(0xb3cad9, 250, 660);
 
     camera = new T.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.12, 1400);
@@ -374,6 +379,7 @@ import { WH } from './namespace.js';
     $('clock').textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
   }
   function drawSpark(shift) {
+    if (S.hasRealSpark) return;                            // 已有真实曲线时不再覆盖
     var a = [], b = [];
     for (var i = 0; i <= 28; i++) {
       var t = (i + shift) * 0.34;
@@ -392,6 +398,7 @@ import { WH } from './namespace.js';
   var evIndex = 0;
   function pushEvent(tag, text, cls) {
     if (tag === undefined) {
+      if (S.dataMode === 'live' || S.hasRealData) return;  // 真实数据到达后不再注入模拟事件
       var e = EVENTS[evIndex % EVENTS.length]; evIndex++;
       tag = e.tag; text = e.text; cls = e.cls;
     }
@@ -405,6 +412,7 @@ import { WH } from './namespace.js';
     while (box.children.length > 5) box.removeChild(box.lastChild);
   }
   function updateTelemetry() {
+    if (S.dataMode === 'live' || S.hasRealData) return;    // 真实数据接管后停止模拟写值
     $('kpiOnline').textContent = 303 + (Math.random() > 0.18 ? 1 : 0);
     $('kpiJobs').textContent = (1284 + Math.floor((Date.now() / 1000 / 7) % 90)).toLocaleString('en-US');
     $('envA').textContent = (22.1 + Math.random() * 0.7).toFixed(1) + ' ℃';
@@ -412,6 +420,43 @@ import { WH } from './namespace.js';
     $('envH').textContent = (52 + Math.floor(Math.random() * 6)) + ' %';
     $('envP').textContent = (24 + Math.floor(Math.random() * 12)) + ' μg/m³';
   }
+
+  /* ---------------- 数据源模式 / 真实曲线 ---------------- */
+  function setDataMode(mode) {
+    S.dataMode = (mode === 'live' || mode === 'mixed') ? mode : 'demo';
+    /* 切回演示/混合时允许模拟重新接管，等下一帧真实数据再停 */
+    S.hasRealSpark = false;
+    S.hasRealData = false;
+    document.body.dataset.dataMode = S.dataMode;
+    toast(S.dataMode === 'live' ? '实时数据模式：模拟数据已静默'
+      : S.dataMode === 'mixed' ? '混合模式：模拟 + 真实数据'
+      : '演示模式：使用内置模拟数据');
+  }
+
+  /* points: [{value}] 或 [number]，由前端从历史库取回 */
+  function setSparkSeries(points) {
+    if (!points || points.length < 2) return;
+    var vals = [];
+    points.forEach(function (p) {
+      var v = typeof p === 'number' ? p : (p && typeof p.value === 'number' ? p.value : NaN);
+      if (isFinite(v)) vals.push(v);
+    });
+    if (vals.length < 2) return;
+    S.hasRealSpark = true;
+    var min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
+    if (max - min < 1e-6) max = min + 1;
+    var pad = 6, W2 = 252, H2 = 72;
+    var d = vals.map(function (v, i) {
+      var x = i / (vals.length - 1) * W2;
+      var y = H2 - pad - (v - min) / (max - min) * (H2 - pad * 2);
+      return (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
+    }).join(' ');
+    var line = $('sparkLine'), fill = $('sparkFill'), line2 = $('sparkLine2');
+    if (line) line.setAttribute('d', d);
+    if (fill) fill.setAttribute('d', d + ' L252 72 L0 72 Z');
+    if (line2) line2.setAttribute('d', '');
+  }
+
   function toast(msg) {
     var el = $('toast');
     el.textContent = msg; el.classList.add('show');
@@ -845,6 +890,15 @@ import { WH } from './namespace.js';
     animate();
     next();
   }
+
+  /* ---------------- 对外 API（Vue 壳层 / 演示模式 / 数据联动调用） ---------------- */
+  W.VIEWS = VIEWS;
+  W.selectView = selectView;
+  W.setMode = setMode;
+  W.toast = toast;
+  W.applyQuality = applyQuality;
+  W.setDataMode = setDataMode;
+  W.setSparkSeries = setSparkSeries;
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', function () { setTimeout(boot, 50); });

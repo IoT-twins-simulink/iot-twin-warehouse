@@ -27,5 +27,10 @@ export default defineConfig({
     emptyOutDir: true,
     // sprites.js 内嵌 base64 贴图，产物体积大属预期，不做额外拆分
     chunkSizeWarningLimit: 4096
+  },
+  // Vitest：只跑纯函数单测（协议解析 / 告警等级）
+  test: {
+    environment: 'node',
+    include: ['src/**/*.test.ts']
   }
 });

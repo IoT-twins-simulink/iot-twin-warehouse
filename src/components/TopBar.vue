@@ -1,7 +1,7 @@
 <script setup>
-/* 顶栏：静态骨架 + 「数据」按钮（组件状态），其余按钮由引擎按 id 绑定行为 */
-defineProps({ consoleOpen: Boolean });
-defineEmits(['toggle']);
+/* 顶栏：静态骨架 + 「数据 / 演示 / 重置」按钮（Vue 状态），其余按钮由引擎按 id 绑定行为 */
+defineProps({ consoleOpen: Boolean, demoActive: Boolean });
+defineEmits(['toggle', 'demo', 'reset']);
 </script>
 
 <template>
@@ -18,7 +18,7 @@ defineEmits(['toggle']);
       <span class="divider"></span>
       <span class="mono" id="clock">--:--:--</span>
       <span class="divider"></span>
-      <span class="build">V3.0 <b>·</b> 111 类 / 304 台</span>
+      <span class="build">V4.1 <b>·</b> 111 类 / 304 台</span>
       <button
         type="button"
         :class="'top-btn' + (consoleOpen ? ' primary' : '')"
@@ -27,6 +27,18 @@ defineEmits(['toggle']);
         @click="$emit('toggle')"
       >
         数据 <kbd>I</kbd>
+      </button>
+      <button
+        type="button"
+        :class="'top-btn' + (demoActive ? ' primary' : '')"
+        id="topDemo"
+        title="一键演示：自动巡场 + 讲解字幕"
+        @click="$emit('demo')"
+      >
+        {{ demoActive ? '演示中' : '演示' }}
+      </button>
+      <button type="button" class="top-btn" id="topReset" title="重置设备部署 / 日志 / 历史 / 视角" @click="$emit('reset')">
+        重置
       </button>
       <button class="top-btn" id="topShot" type="button" title="保存当前画面 (P)">截图 <kbd>P</kbd></button>
       <button class="top-btn primary" id="topFull" type="button" title="全屏沉浸 (F)">沉浸 <kbd>F</kbd></button>

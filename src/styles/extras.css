@@ -1,0 +1,185 @@
+/* ============================================================
+ * extras.css — V4.0 新增：告警横幅 / 演示字幕 / 数据源模式 / 错误遮罩
+ * ============================================================ */
+
+/* ---------- 告警横幅 ---------- */
+.alarm-banner {
+  position: fixed;
+  top: 82px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(780px, 88vw);
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(7, 19, 29, 0.94);
+  border: 1px solid rgba(53, 197, 241, 0.35);
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+}
+.alarm-banner.P0 { border-color: rgba(255, 59, 48, 0.75); }
+.alarm-banner.P1 { border-color: rgba(255, 154, 60, 0.7); }
+.alarm-banner.P2 { border-color: rgba(255, 210, 74, 0.6); }
+
+.alarm-level {
+  flex: 0 0 auto;
+  font: 700 11px/1 'IBM Plex Mono', monospace;
+  letter-spacing: 0.06em;
+  padding: 4px 8px;
+  border-radius: 5px;
+  color: #08131c;
+  background: #35c5f1;
+}
+.alarm-banner.P0 .alarm-level { background: #ff3b30; color: #fff; }
+.alarm-banner.P1 .alarm-level { background: #ff9a3c; }
+.alarm-banner.P2 .alarm-level { background: #ffd24a; }
+
+.alarm-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 13px;
+  color: #cfe3f0;
+}
+.alarm-body b { color: #fff; }
+.alarm-body i { font-style: normal; color: #8fb0c6; }
+.alarm-body em { font-style: normal; color: #ffd9b3; }
+.alarm-body small { color: #8fb0c6; }
+
+.alarm-banner button {
+  flex: 0 0 auto;
+  margin-left: 6px;
+  background: none;
+  border: 0;
+  color: #9fb6cc;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.alarm-banner button:hover { color: #fff; }
+
+.alarm-enter-active, .alarm-leave-active { transition: opacity 0.2s ease, transform 0.2s ease; }
+.alarm-enter-from, .alarm-leave-to { opacity: 0; transform: translate(-50%, -10px); }
+
+/* ---------- 一键演示字幕 ---------- */
+.demo-overlay {
+  position: fixed;
+  bottom: 92px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 55;
+  width: min(840px, 88vw);
+}
+.demo-progress {
+  height: 3px;
+  margin-bottom: 8px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: rgba(53, 197, 241, 0.16);
+}
+.demo-progress i {
+  display: block;
+  height: 100%;
+  background: #35c5f1;
+  transition: width 0.3s ease;
+}
+.demo-caption {
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: rgba(6, 18, 29, 0.93);
+  border: 1px solid rgba(53, 197, 241, 0.35);
+  box-shadow: 0 18px 52px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(8px);
+  color: #dbeaf5;
+}
+.demo-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.demo-step {
+  font: 600 11px/1 'IBM Plex Mono', monospace;
+  letter-spacing: 0.08em;
+  color: #35c5f1;
+}
+.demo-head b { font-size: 16px; color: #fff; }
+.demo-caption p { margin: 0; font-size: 13px; line-height: 1.7; color: #b9cfe0; }
+.demo-controls { display: flex; gap: 8px; margin-top: 10px; }
+.demo-controls button {
+  padding: 5px 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(53, 197, 241, 0.35);
+  background: rgba(53, 197, 241, 0.12);
+  color: #9fdcf5;
+  font-size: 12px;
+  cursor: pointer;
+}
+.demo-controls button:hover { background: rgba(53, 197, 241, 0.24); }
+.demo-controls .stop {
+  margin-left: auto;
+  border-color: rgba(255, 98, 87, 0.5);
+  background: rgba(255, 98, 87, 0.12);
+  color: #ffb1aa;
+}
+.demo-enter-active, .demo-leave-active { transition: opacity 0.25s ease, transform 0.25s ease; }
+.demo-enter-from, .demo-leave-to { opacity: 0; transform: translate(-50%, 12px); }
+
+/* ---------- 数据源模式 ---------- */
+.iot-mode-row { display: flex; align-items: center; gap: 10px; margin: 2px 0 4px; }
+.iot-mode-label { font-size: 11px; letter-spacing: 0.08em; color: #7f9ab0; }
+.mode-seg { display: flex; border: 1px solid rgba(53, 197, 241, 0.25); border-radius: 6px; overflow: hidden; }
+.mode-seg button {
+  padding: 4px 12px;
+  border: 0;
+  background: transparent;
+  color: #8fb0c6;
+  font-size: 12px;
+  cursor: pointer;
+}
+.mode-seg button.on { background: rgba(53, 197, 241, 0.22); color: #d9f3ff; }
+.iot-alert-count {
+  margin-left: auto;
+  padding: 4px 8px;
+  border-radius: 5px;
+  font: 600 11px/1 'IBM Plex Mono', monospace;
+  color: #7f9ab0;
+  background: rgba(255, 98, 87, 0.08);
+}
+.iot-alert-count.hot { color: #ffb1aa; background: rgba(255, 98, 87, 0.18); }
+
+.iot-row .iot-target, .iot-row .iot-baud { flex: 0 0 92px; width: 92px; }
+.iot-s.alert { color: #ff9a3c; }
+.events li.warn .ev-tag { color: #ff9a3c; }
+
+/* ---------- 错误遮罩 ---------- */
+.error-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(3, 9, 15, 0.78);
+  backdrop-filter: blur(4px);
+}
+.error-card {
+  width: min(560px, 86vw);
+  padding: 22px;
+  border-radius: 12px;
+  background: #0b1a26;
+  border: 1px solid rgba(255, 98, 87, 0.5);
+  color: #dbeaf5;
+}
+.error-card h3 { margin: 0 0 8px; color: #ff8f86; }
+.error-card p { margin: 0 0 14px; font-size: 13px; line-height: 1.7; color: #b9cfe0; word-break: break-word; }
+.error-card button {
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 98, 87, 0.5);
+  background: rgba(255, 98, 87, 0.16);
+  color: #ffb1aa;
+  cursor: pointer;
+}
+
+/* 设备库操作行：新增导出/导入后允许换行 */
+.lib-actions { flex-wrap: wrap; }

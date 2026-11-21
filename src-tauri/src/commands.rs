@@ -4,7 +4,7 @@
 //! 命令立即返回，避免阻塞 WebView 主线程与 3D 渲染。
 
 use crate::state::{self, AppState};
-use crate::{serial, websocket};
+use crate::{alerts, history, serial, tcp, websocket};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
 
@@ -42,13 +42,52 @@ pub fn save_log(text: String, app: AppHandle) -> Result<String, String> {
     Ok(path.to_string_lossy().to_string())
 }
 
-/// 另存为：前端经 dialog 插件选好路径后写入
+/// 另存为：前端经 dialog 插件选好路径后写入（仅允许 .log / .txt 绝对路径）
 #[tauri::command]
 pub fn save_log_as(path: String, text: String) -> Result<(), String> {
-    if let Some(parent) = std::path::Path::new(&path).parent() {
+    let p = std::path::Path::new(&path);
+    let ext = p
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    if ext != "log" && ext != "txt" {
+        return Err("只允许导出 .log / .txt 文件".into());
+    }
+    if !p.is_absolute() {
+        return Err("导出路径必须是绝对路径".into());
+    }
+    if text.len() > 50 * 1024 * 1024 {
+        return Err("日志内容超过 50 MB，请先清空再导出".into());
+    }
+    if let Some(parent) = p.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    std::fs::write(&path, text).map_err(|e| e.to_string())
+    std::fs::write(p, text).map_err(|e| e.to_string())
+}
+
+/// 通用文本保存（部署方案 JSON / CSV 等），只允许白名单扩展名
+#[tauri::command]
+pub fn save_text_file(path: String, text: String) -> Result<(), String> {
+    let p = std::path::Path::new(&path);
+    let ext = p
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    if !matches!(ext.as_str(), "log" | "txt" | "json" | "csv") {
+        return Err("只允许保存 .log / .txt / .json / .csv 文件".into());
+    }
+    if !p.is_absolute() {
+        return Err("保存路径必须是绝对路径".into());
+    }
+    if text.len() > 20 * 1024 * 1024 {
+        return Err("文件内容超过 20 MB".into());
+    }
+    if let Some(parent) = p.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    std::fs::write(p, text).map_err(|e| e.to_string())
 }
 
 /// 在系统文件管理器中定位日志文件
@@ -118,6 +157,32 @@ pub fn ws_send(
 }
 
 #[tauri::command]
+pub fn tcp_connect(
+    addr: String,
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    let st = (*state).clone();
+    tcp::start(app, st, addr)
+}
+
+#[tauri::command]
+pub fn tcp_disconnect(app: AppHandle, state: State<'_, Arc<AppState>>) {
+    let st = (*state).clone();
+    tcp::stop(&app, &st, true);
+}
+
+#[tauri::command]
+pub fn tcp_send(
+    text: String,
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    let st = (*state).clone();
+    tcp::send(&app, &st, text)
+}
+
+#[tauri::command]
 pub fn serial_list() -> Result<Vec<serial::PortInfo>, String> {
     serial::list_ports()
 }
@@ -147,4 +212,44 @@ pub fn serial_write(
 ) -> Result<(), String> {
     let st = (*state).clone();
     serial::write(&app, &st, data)
+}
+
+/* ---------------- 告警 ---------------- */
+
+#[tauri::command]
+pub fn alerts_recent(limit: usize, state: State<'_, Arc<AppState>>) -> Vec<state::AlertEntry> {
+    state.alerts_recent(limit)
+}
+
+#[tauri::command]
+pub fn alerts_reset(state: State<'_, Arc<AppState>>) {
+    alerts::reset();
+    state.clear_alerts();
+}
+
+/* ---------------- 历史数据 ---------------- */
+
+#[tauri::command]
+pub fn history_query(metric: String, minutes: u32, limit: u32) -> Vec<history::HistoryPoint> {
+    history::query(&metric, minutes, limit)
+}
+
+#[tauri::command]
+pub fn history_recent(limit: u32) -> Vec<history::HistoryRow> {
+    history::recent(limit)
+}
+
+#[tauri::command]
+pub fn history_stats(metric: String, minutes: u32) -> history::HistoryStats {
+    history::stats(&metric, minutes)
+}
+
+#[tauri::command]
+pub fn history_export(path: String, minutes: u32) -> Result<usize, String> {
+    history::export_csv(&path, minutes)
+}
+
+#[tauri::command]
+pub fn history_clear() {
+    history::clear();
 }

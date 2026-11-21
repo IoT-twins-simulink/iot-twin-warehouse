@@ -12,9 +12,12 @@
 //!
 //! 数据流向：设备 → Rust（println! + iot_data.log）→ `iot://log` 事件 / `poll_logs` → Vue 控制台 + console.log
 
+mod alerts;
 mod commands;
+mod history;
 mod serial;
 mod state;
+mod tcp;
 mod tray;
 mod websocket;
 
@@ -48,6 +51,7 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle().clone();
             state::init_log_file(&handle, &setup_state);
+            history::init(&handle);
             state::push_log(
                 &handle,
                 &setup_state,
@@ -57,6 +61,33 @@ pub fn run() {
             );
             state::emit_status(&handle, &setup_state);
             tray::build(&handle)?;
+
+            /* 无人值守 / 演示环境：启动即自动连接（也可用于 CI 端到端测试）
+             *   IOT_TCP_ADDR=127.0.0.1:8000
+             *   IOT_WS_URL=ws://127.0.0.1:9001
+             *   IOT_SERIAL_PORT=COM3  IOT_SERIAL_BAUD=115200 */
+            if let Ok(addr) = std::env::var("IOT_TCP_ADDR") {
+                let addr = addr.trim().to_string();
+                if !addr.is_empty() {
+                    let _ = tcp::start(handle.clone(), setup_state.clone(), addr);
+                }
+            }
+            if let Ok(url) = std::env::var("IOT_WS_URL") {
+                let url = url.trim().to_string();
+                if !url.is_empty() {
+                    let _ = websocket::start(handle.clone(), setup_state.clone(), url);
+                }
+            }
+            if let Ok(port) = std::env::var("IOT_SERIAL_PORT") {
+                let port = port.trim().to_string();
+                if !port.is_empty() {
+                    let baud = std::env::var("IOT_SERIAL_BAUD")
+                        .ok()
+                        .and_then(|s| s.parse::<u32>().ok())
+                        .unwrap_or(115200);
+                    let _ = serial::start(handle.clone(), setup_state.clone(), port, baud);
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -65,6 +96,7 @@ pub fn run() {
             commands::log_path,
             commands::save_log,
             commands::save_log_as,
+            commands::save_text_file,
             commands::open_log_dir,
             commands::set_autostart,
             commands::autostart_enabled,
@@ -72,11 +104,28 @@ pub fn run() {
             commands::ws_connect,
             commands::ws_disconnect,
             commands::ws_send,
+            commands::tcp_connect,
+            commands::tcp_disconnect,
+            commands::tcp_send,
             commands::serial_list,
             commands::serial_open,
             commands::serial_close,
-            commands::serial_write
+            commands::serial_write,
+            commands::alerts_recent,
+            commands::alerts_reset,
+            commands::history_query,
+            commands::history_recent,
+            commands::history_stats,
+            commands::history_export,
+            commands::history_clear
         ])
+        // 关闭窗口 = 最小化到托盘；真正退出走托盘菜单「退出程序」
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
         .run(tauri::generate_context!())
         .expect("启动 Tauri 应用失败");
 }

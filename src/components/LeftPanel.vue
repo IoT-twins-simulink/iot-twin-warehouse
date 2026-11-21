@@ -15,6 +15,8 @@
       <div class="lib-actions">
         <span class="lib-total">已装 <b id="libTotal">0 台</b></span>
         <button class="tool-btn" id="libSeed" type="button">示例</button>
+        <button class="tool-btn" id="libExport" type="button">导出</button>
+        <button class="tool-btn" id="libImport" type="button">导入</button>
         <button class="tool-btn" id="libClear" type="button">清空</button>
         <button class="tool-btn" id="libCancel" type="button">退出安装</button>
       </div>
@@ -30,7 +32,7 @@
     </section>
 
     <section class="pblock">
-      <h2><b>03</b> 传送点 <span>WAYPOINTS</span><small>快捷键 1–6</small></h2>
+      <h2><b>03</b> 传送点 <span>WAYPOINTS</span><small>快捷键 1–7</small></h2>
       <div class="viewlist" id="viewlist"></div>
     </section>
 

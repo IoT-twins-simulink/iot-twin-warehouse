@@ -381,6 +381,105 @@ import { WH } from './namespace.js';
     toast._t = setTimeout(function () { el.classList.remove('show'); }, 2200);
   }
 
+  /* ---------------- 部署方案导出 / 导入 ---------------- */
+  function clearAll() {
+    INSTALL.roots.forEach(function (r) { scene.remove(r); });
+    INSTALL.roots = [];
+    INSTALL.devices = [];
+  }
+
+  function exportJSON() {
+    return JSON.stringify({
+      schema: 'warehouse-twin/deployment',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      count: INSTALL.devices.length,
+      devices: INSTALL.devices
+    }, null, 2);
+  }
+
+  function importJSON(text) {
+    var data = JSON.parse(text);
+    var list = Array.isArray(data) ? data : (data && data.devices);
+    if (!Array.isArray(list)) throw new Error('文件格式不正确：缺少 devices 数组');
+    if (list.length > 500) throw new Error('单次最多导入 500 台设备');
+    var valid = list.filter(function (d) {
+      return d && typeof d.name === 'string' && d.name && isFinite(d.x) && isFinite(d.y) && isFinite(d.z);
+    });
+    if (!valid.length) throw new Error('没有可导入的有效设备记录');
+
+    clearAll();
+    valid.forEach(function (d) {
+      var rec = {
+        id: d.id || ('d' + Math.random().toString(36).slice(2)),
+        name: d.name,
+        module: d.module || moduleOf(d.name),
+        x: Number(d.x), y: Number(d.y), z: Number(d.z),
+        ry: Number(d.ry) || 0, wall: !!d.wall,
+        value: d.value || '', unit: d.unit || '',
+        online: d.online !== false, alarm: !!d.alarm
+      };
+      INSTALL.devices.push(rec);
+      makeDevice(rec);
+    });
+    save();
+    syncCount();
+    if (W.DASH) W.DASH.refresh();
+    toast('已导入 ' + valid.length + ' 台设备');
+  }
+
+  function saveText(filename, text) {
+    if (window.__TAURI_INTERNALS__) {
+      import('@tauri-apps/plugin-dialog')
+        .then(function (mod) {
+          return mod.save({
+            defaultPath: filename,
+            filters: [{ name: '部署方案 JSON', extensions: ['json'] }]
+          });
+        })
+        .then(function (path) {
+          if (!path) return null;
+          return import('@tauri-apps/api/core').then(function (core) {
+            return core.invoke('save_text_file', { path: path, text: text });
+          });
+        })
+        .then(function (done) {
+          if (done !== null) toast('部署方案已导出');
+        })
+        .catch(function (e) { toast('导出失败：' + (e && e.message ? e.message : e)); });
+      return;
+    }
+    var blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 3000);
+    toast('部署方案已导出');
+  }
+
+  function exportDeployment() {
+    var name = 'warehouse_deployment_' + new Date().toISOString().slice(0, 10) + '.json';
+    saveText(name, exportJSON());
+  }
+
+  function pickImport() {
+    var input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.onchange = function () {
+      var file = input.files && input.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        try { importJSON(String(reader.result)); }
+        catch (e) { toast('导入失败：' + (e && e.message ? e.message : e)); }
+      };
+      reader.readAsText(file);
+    };
+    input.click();
+  }
+
   /* ---------------- 初始化 ---------------- */
   function init(sc) {
     scene = sc;
@@ -423,6 +522,10 @@ import { WH } from './namespace.js';
     if (seedBtn) seedBtn.addEventListener('click', seed);
     var cancel = document.getElementById('libCancel');
     if (cancel) cancel.addEventListener('click', function () { setActive(false); });
+    var expBtn = document.getElementById('libExport');
+    if (expBtn) expBtn.addEventListener('click', exportDeployment);
+    var impBtn = document.getElementById('libImport');
+    if (impBtn) impBtn.addEventListener('click', pickImport);
 
     W.anim(function () { updateGhost(); });
     if (W.DASH) W.DASH.refresh();
@@ -432,5 +535,8 @@ import { WH } from './namespace.js';
   INSTALL.init = init;
   INSTALL.setActive = setActive;
   INSTALL.pick = pickDevice;
+  INSTALL.exportJSON = exportJSON;
+  INSTALL.importJSON = importJSON;
+  INSTALL.clearAll = clearAll;
   W.INSTALL = INSTALL;
 })(WH);

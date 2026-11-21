@@ -12,4 +12,5 @@ import './machine.js';
 import './dashboard.js';
 import './entities.js';
 import './installer.js';
+import './iotlink.js';
 import './main.js';
