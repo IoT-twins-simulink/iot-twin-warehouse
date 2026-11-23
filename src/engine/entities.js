@@ -108,6 +108,24 @@ import { WH } from './namespace.js';
     return g;
   }
 
+  /* ---------------- AGV 智能搬运车（低矮平台 + 顶升托盘，局部 +X 为前进方向） ---------------- */
+  function makeAGV() {
+    var g = W.group('AGV');
+    W.box(1.6, 0.25, 1.2, M.dark, 0, 0.32, 0, g);                        // 低矮底盘
+    W.box(1.5, 0.08, 1.1, M.steelDark, 0, 0.5, 0, g, false, false);      // 顶升平台
+    W.box(1.2, 0.13, 1.0, M.wood, 0, 0.61, 0, g);                        // 托盘
+    W.box(1.0, 0.8, 0.9, M.carton, 0, 1.07, 0, g);                       // 纸箱
+    // 前后青色示廓灯
+    W.box(0.06, 0.08, 0.9, M.cyan, 0.82, 0.34, 0, g, false, false);
+    W.box(0.06, 0.08, 0.9, M.cyan, -0.82, 0.34, 0, g, false, false);
+    // 顶部旋转警示灯（amber 闪烁）
+    W.cyl(0.05, 0.05, 0.24, M.steelDark, 0, 1.58, 0, g, 8, false);
+    var beacon = W.sphere(0.11, M.amber, 0, 1.76, 0, g, 8);
+    W.contactShadow(2.0, 1.6, 0, 0, g);
+    g.userData = { beacon: beacon };
+    return g;
+  }
+
   /* ---------------- 人员（安全帽 + 反光背心，可步行） ---------------- */
   function makePerson(vestHex, skinHex) {
     var g = W.group('人员');
@@ -156,58 +174,61 @@ import { WH } from './namespace.js';
   W.buildEntities = function (scene) {
     var g = W.group('动态作业'); S.trafficGroup = g;
 
-    /* 1) 环道行驶的货车 */
+    /* 1) 环道行驶的货车（双向各一辆，错相半圈） */
     var ring = path([
-      [104, 62], [64, 62], [0, 62], [-64, 62], [-104, 60],
-      [-105, 20], [-105, -62], [-60, -66], [0, -66], [60, -66],
-      [105, -60], [105, 20]
+      [140, 74], [80, 74], [0, 74], [-80, 74], [-140, 72], [-145, 20],
+      [-145, -80], [-80, -86], [0, -86], [80, -86], [145, -80], [145, 20]
     ], true);
     var truckA = makeTruck(0x2f5f8e, M.container, '皖A·6281'); g.add(truckA);
     W.anim(function (t) { follow(ring, truckA, (t * 0.0125) % 1); });
+    var truckB = makeTruck(0x7a5230, M.container3, '皖B·7735'); g.add(truckB);
+    W.anim(function (t) { follow(ring, truckB, (1.5 - (t * 0.0125) % 1) % 1); });
 
-    /* 2) 停靠月台装卸的货车（D1 / D3） */
+    /* 2) 停靠月台装卸的货车（D2 / D4，车尾朝月台 z=56.5；D6 静态占位） */
     var docked = [
-      { x: -37.5, color: 0xb8453a, mat: M.container2, plate: '皖A·3041' },
-      { x: 12.5, color: 0x2f6b52, mat: M.container3, plate: '皖A·1178' }
+      { x: -36, color: 0xb8453a, mat: M.container2, plate: '皖A·3041' },
+      { x: 12, color: 0x2f6b52, mat: M.container3, plate: '皖A·1178' }
     ];
     docked.forEach(function (d, i) {
       var tr = makeTruck(d.color, d.mat, d.plate);
-      tr.position.set(d.x, 0, 44.5); tr.rotation.y = -Math.PI / 2;
+      tr.position.set(d.x, 0, 63.5); tr.rotation.y = -Math.PI / 2;
       g.add(tr);
       // 车尾与月台之间搭一块登车桥（视觉上"正在作业"）
-      var ramp = W.box(2.6, 0.1, 2.8, M.steel, d.x, 1.15, 34.4, g, true, true);
+      var ramp = W.box(2.6, 0.1, 2.8, M.steel, d.x, 1.15, 50.4, g, true, true);
       ramp.rotation.x = -0.18;
       // 叉车在车尾与库内之间穿梭
       var fl = makeForklift(); g.add(fl);
-      var z0 = 30.5 + i * 0.4;
       W.anim(function (t) {
         var u = (t * 0.10 + i * 0.5) % 2;
-        var zz = u < 1 ? 24 + u * (z0 - 24) : z0 - (u - 1) * (z0 - 24);
+        var zz = u < 1 ? 44 + u * 8 : 52 - (u - 1) * 8;
         fl.position.set(d.x, 0, zz);
         fl.rotation.y = u < 1 ? Math.PI / 2 : -Math.PI / 2;
         fl.userData.fork.position.y = Math.sin(t * 1.3 + i) * 0.14;
         fl.userData.beacon.visible = Math.sin(t * 7 + i) > 0;
       });
     });
+    var dockedC = makeTruck(0x54606c, M.container2, '皖C·4407');
+    dockedC.position.set(60, 0, 63.5); dockedC.rotation.y = -Math.PI / 2;
+    g.add(dockedC);
 
-    /* 3) 缓慢倒车入位的货车（D4）——有序进场的节奏 */
+    /* 3) 缓慢倒车入位的货车（D5）——有序进场的节奏 */
     var reversing = makeTruck(0x3c4c66, M.container, '皖A·9026');
     g.add(reversing);
     W.anim(function (t) {
       var u = (t * 0.035) % 1;
-      var z = 68 - Math.min(u, 0.72) / 0.72 * 23.5;
-      reversing.position.set(37.5, 0, z);
+      var z = 82 - Math.min(u, 0.72) / 0.72 * 23.5;
+      reversing.position.set(36, 0, z);
       reversing.rotation.y = -Math.PI / 2;
       reversing.visible = u < 0.86;
     });
 
     /* 4) 待泊区静止货车 */
     var waiting = makeTruck(0x8a9096, M.container2, '皖A·5512');
-    waiting.position.set(-72, 0, 50); waiting.rotation.y = Math.PI;
+    waiting.position.set(-110, 0, 60); waiting.rotation.y = Math.PI;
     g.add(waiting);
 
-    /* 5) 库内巡检叉车（沿 A 区主通道往返） */
-    var patrol = path([[-2, 10], [-2, -18], [-2, -26], [2, -26], [2, 10]], false);
+    /* 5) 库内巡检叉车（沿 A 区东侧南北通道往返） */
+    var patrol = path([[33, -38], [33, -6], [33, 26], [31, 26], [31, -38]], false);
     var forklift = makeForklift(); g.add(forklift);
     W.anim(function (t) {
       var u = (t * 0.017) % 2;
@@ -216,6 +237,18 @@ import { WH } from './namespace.js';
       forklift.userData.fork.position.y = Math.sin(t * 1.1) * 0.18;
       forklift.userData.beacon.visible = Math.sin(t * 7) > 0;
     });
+
+    /* 5b) AGV 智能搬运车（沿物流通道闭环，两辆错相半圈） */
+    var agvLoop = path([[-14, -40], [33, -40], [33, 30.5], [-14, 30.5]], true);
+    for (var ai = 0; ai < 2; ai++) {
+      (function (idx) {
+        var agv = makeAGV(); g.add(agv);
+        W.anim(function (t) {
+          follow(agvLoop, agv, (t * 0.022 + idx * 0.5) % 1);
+          agv.userData.beacon.visible = Math.sin(t * 7 + idx * 2.1) > 0;
+        });
+      })(ai);
+    }
 
     /* 6) 人员：门禁通行、月台作业、库内巡检 */
     var walkers = [];
@@ -246,7 +279,7 @@ import { WH } from './namespace.js';
         if (st === 0) {
           cycle++;
           worker.visible = true;
-          worker.position.set(45.6, 0, 38);
+          worker.position.set(67.6, 0, 54);
           worker.rotation.y = Math.PI;         // 面向 -Z（朝厂房）
           S.rfidActive = false;
           if (S.updateAccessScreen) S.updateAccessScreen('IDLE', '等待员工刷卡…');
@@ -277,21 +310,21 @@ import { WH } from './namespace.js';
         var open = 0;
 
         if (stage === 0) {                        // 走向读卡器
-          worker.position.z = 38 - ease * 3.8;
+          worker.position.z = 54 - ease * 3.8;
           legs(Math.sin(t * 8) * 0.9);
           worker.userData.arms[1].rotation.x = 0;
         } else if (stage === 1 || stage === 2) { // 抬手刷卡
-          worker.position.z = 34.2;
+          worker.position.z = 50.2;
           worker.userData.arms[1].rotation.x = -1.15 * Math.min(1, u * 2);
           worker.userData.legs[0].rotation.x = worker.userData.legs[1].rotation.x = 0;
           card.position.set(0.34, 1.55, -0.42);
         } else if (stage === 3) {                // 门 / 闸机打开
           open = ease;
-          worker.position.z = 34.2;
+          worker.position.z = 50.2;
           worker.userData.arms[1].rotation.x = 0;
         } else if (stage === 4) {                // 穿门过闸机
           open = 1;
-          worker.position.z = 34.2 - ease * 11.2;
+          worker.position.z = 50.2 - ease * 11.2;
           legs(Math.sin(t * 8) * 0.9);
           card.position.set(0.34, 1.35, -0.32);
         } else {                                // 关门复位
@@ -310,18 +343,40 @@ import { WH } from './namespace.js';
         (S.gateLeds || []).forEach(function (l) { l.material = lit ? M.greenLed : M.redLed; });
       });
     })();
-    // 月台装卸工
-    var dockPath = path([[-30, 30], [-24, 27], [-16, 27], [-10, 30], [-18, 31], [-30, 30]], true);
+    // 月台装卸工（月台内侧）
+    var dockPath = path([[-30, 44], [-24, 46.5], [-16, 46], [-10, 44.5], [-18, 47], [-30, 44]], true);
     spawnWalker(dockPath, 0xef7d3a, 0.02, 0.1);
     spawnWalker(dockPath, 0xf2c132, 0.02, 0.6);
     // 库内巡检员（A 区通道）
-    var aisles = path([[-26, 15], [-26, -20], [-20, -26], [-14, -26], [-8, -14], [-8, 14]], true);
+    var aisles = path([[-8, -6], [-8, -40], [4, -40], [4, -6]], true);
     spawnWalker(aisles, 0x62b6e8, 0.012, 0.0);
-    var aisle2 = path([[-44, 18], [-44, 4], [-8, 4], [-8, 18]], true);
+    var aisle2 = path([[12, -6], [12, -40], [26, -40], [26, -6]], true);
     spawnWalker(aisle2, 0xf2c132, 0.014, 0.35);
-    // 园区安保
-    var yardPath = path([[0, 84], [-30, 80], [-60, 80], [-60, 70], [0, 74]], true);
+    // 园区安保（南门卫/环路一线）
+    var yardPath = path([[50, 96], [0, 96], [-50, 96], [-50, 93], [0, 93], [50, 93]], true);
     spawnWalker(yardPath, 0x3d6b9e, 0.011, 0.2);
+    // 产线操作工（P 区两产线之间 z=-27 通道往复）
+    var linePath = path([[-66, -27], [-28, -27]], false);
+    spawnWalker(linePath, 0x8fd14f, 0.016, 0.0);
+    spawnWalker(linePath, 0x8fd14f, 0.016, 0.9);
+    // 质检员（Q 区内小圈）
+    var qcPath = path([[-60, 8], [-30, 8], [-30, 20], [-60, 20]], true);
+    spawnWalker(qcPath, 0x35c5f1, 0.013, 0.2);
+    // 包装工（Q 区南侧 z=24 往复）
+    var packPath = path([[-66, 24], [-24, 24]], false);
+    spawnWalker(packPath, 0xd98bd4, 0.015, 0.5);
+    // 办公职员（E 区各一条小路径）
+    var office1 = path([[42, 16], [66, 16], [66, 24], [42, 24]], true);
+    spawnWalker(office1, 0xe6ecef, 0.012, 0.1);
+    var office2 = path([[44, 34], [68, 34], [68, 27], [44, 27]], true);
+    spawnWalker(office2, 0xcfd7da, 0.01, 0.55);
+    // 分拣工（C 区输送线南侧 z=40 往复）
+    var sortPath = path([[-30, 40], [10, 40]], false);
+    spawnWalker(sortPath, 0xff8c42, 0.017, 0.15);
+    spawnWalker(sortPath, 0xff8c42, 0.017, 1.1);
+    // 叉车指挥员（月台 z=50 附近小范围）
+    var marshalPath = path([[8, 50], [16, 50], [16, 52], [8, 52]], true);
+    spawnWalker(marshalPath, 0xff5345, 0.008, 0.3);
 
     W.anim(function (t) {
       walkers.forEach(function (wk) {
@@ -342,7 +397,7 @@ import { WH } from './namespace.js';
     /* 7) 月台上的托盘搬运（人工液压车 + 托盘） */
     var jacks = [];
     [-20, 24].forEach(function (jx) {
-      var j = W.group('液压搬运车', g); j.position.set(jx, 0, 29.5);
+      var j = W.group('液压搬运车', g); j.position.set(jx, 0, 45);
       W.box(1.3, 0.12, 1.0, M.wood, 0, 0.22, 0, j);
       W.box(1.1, 0.85, 0.9, M.carton, 0, 0.7, 0, j);
       W.box(0.5, 0.1, 0.14, M.steelDark, 0.9, 0.12, 0, j, false, false);

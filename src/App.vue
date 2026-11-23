@@ -6,6 +6,7 @@ import RightPanel from './components/RightPanel.vue';
 import BottomBar from './components/BottomBar.vue';
 import Overlays from './components/Overlays.vue';
 import DataConsole from './components/DataConsole.vue';
+import InspectionScreen from './components/InspectionScreen.vue';
 import AlarmBanner from './components/AlarmBanner.vue';
 import DemoOverlay from './components/DemoOverlay.vue';
 import { useIot } from './iot/useIot.js';
@@ -25,18 +26,19 @@ const {
   prev: demoPrev
 } = useDemo(iot);
 const consoleOpen = ref(true);
+const inspectOpen = ref(false);
 const fatalError = ref('');
 
 function toggleConsole(force) {
   consoleOpen.value = force === undefined ? !consoleOpen.value : !!force;
 }
 
-/* 快捷键 I：开关数据接入控制台（输入控件聚焦时不响应，与原 bridge.js 一致） */
+/* 快捷键：I 数据控制台 / O 检测大屏（输入控件聚焦时不响应，与原 bridge.js 一致） */
 function onKey(e) {
-  if (e.key !== 'i' && e.key !== 'I') return;
   const tag = ((e.target && e.target.tagName) || '').toLowerCase();
   if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
-  toggleConsole();
+  if (e.key === 'i' || e.key === 'I') toggleConsole();
+  if (e.key === 'o' || e.key === 'O') inspectOpen.value = !inspectOpen.value;
 }
 
 /* Vue 层异常兜底：不让白屏，直接把错误显示出来 */
@@ -73,9 +75,11 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
   <TopBar
     :console-open="consoleOpen"
     :demo-active="demoActive"
+    :inspect-open="inspectOpen"
     @toggle="toggleConsole()"
     @demo="startDemo()"
     @reset="iot.actions.resetAll()"
+    @inspect="inspectOpen = !inspectOpen"
   />
   <LeftPanel />
   <RightPanel />
@@ -95,6 +99,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
   />
 
   <DataConsole :visible="consoleOpen" :iot="iot" @close="toggleConsole(false)" />
+  <InspectionScreen v-if="inspectOpen" @close="inspectOpen = false" />
 
   <div v-if="fatalError" class="error-overlay" role="alert">
     <div class="error-card">

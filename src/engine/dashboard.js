@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { WH } from './namespace.js';
 /* ============================================================
  * dashboard.js — 机房数据大屏
- *  东墙 x≈69.7 一块 10m × 5.6m 的大屏（CanvasTexture 实时重绘）。
+ *  东墙 x≈99.7 一块 10m × 5.6m 的大屏（CanvasTexture 实时重绘）。
  *  左侧：设备类型分布；中部：仓库状态总览；右侧：已安装设备明细；
  *  顶部：KPI；底部：链路与时间。数据来自 W.INSTALL.devices。
  * ============================================================ */
@@ -18,10 +18,10 @@ import { WH } from './namespace.js';
   var lastTick = -1;
 
   var ZONES = [
-    { id: 'A', name: '货仓区', t: 22.4, h: 54, s: 'ok' },
+    { id: 'P', name: '生产区', t: 25.6, h: 47, s: 'ok' },
+    { id: 'A', name: '仓储区', t: 22.4, h: 54, s: 'ok' },
     { id: 'B', name: '冷链区', t: 4.2, h: 62, s: 'ok' },
     { id: 'C', name: '分拣区', t: 23.1, h: 51, s: 'ok' },
-    { id: 'D', name: '人员管理', t: 24.0, h: 49, s: 'ok' },
     { id: 'M', name: '机房', t: 21.5, h: 44, s: 'master' }
   ];
 
@@ -86,7 +86,7 @@ import { WH } from './namespace.js';
       ['已安装设备', String(list.length), '台', '#35c5f1'],
       ['在线设备', String(list.filter(function (d) { return d.online !== false; }).length), '台', '#39d98a'],
       ['今日告警', String(list.filter(function (d) { return d.alarm; }).length), '条', '#ff6257'],
-      ['覆盖区域', '6', '区', '#f0bd2c'],
+      ['覆盖区域', '9', '区', '#f0bd2c'],
       ['联动规则', '12', '条', '#a88cff']
     ];
     var kx = 48, kw = 288, kgap = 16;
@@ -149,7 +149,7 @@ import { WH } from './namespace.js';
     g.strokeStyle = 'rgba(90,160,195,0.24)'; g.stroke();
     g.fillStyle = '#dff2ff';
     g.font = 'bold 24px "Microsoft YaHei", sans-serif';
-    g.fillText('仓库状态总览', mx + 24, my + 42);
+    g.fillText('工厂状态总览', mx + 24, my + 42);
     g.fillStyle = 'rgba(140,195,225,0.5)';
     g.font = '15px "IBM Plex Mono", monospace';
     g.fillText('ZONE STATUS  /  TEMP & HUMIDITY', mx + 24, my + 66);
@@ -284,23 +284,23 @@ import { WH } from './namespace.js';
     if (sc) sc.add(group);
     /* 屏幕边框 + 屏体 */
     W.box(0.34, 5.9, 9.9, new T.MeshStandardMaterial({ color: 0x0a1520, roughness: 0.6, metalness: 0.4 }),
-      69.5, 4.4, 9.6, group, false, false);
+      99.5, 4.4, 9.6, group, false, false);
     var mat = new T.MeshBasicMaterial({ map: tex, toneMapped: false });
     screen = new T.Mesh(new T.PlaneGeometry(9.2, 5.2), mat);
-    screen.position.set(69.28, 4.4, 9.6);
+    screen.position.set(99.28, 4.4, 9.6);
     screen.rotation.y = -Math.PI / 2;
     group.add(screen);
 
     W.box(0.26, 3.0, 1.9, new T.MeshStandardMaterial({ color: 0x0a1520, roughness: 0.6, metalness: 0.4 }),
-      69.5, 4.3, 3.3, group, false, false);
+      99.5, 4.3, 3.3, group, false, false);
     var smat = new T.MeshBasicMaterial({ map: smallTex, toneMapped: false });
     sideScreen = new T.Mesh(new T.PlaneGeometry(1.72, 2.78), smat);
-    sideScreen.position.set(69.32, 4.3, 3.3);
+    sideScreen.position.set(99.32, 4.3, 3.3);
     sideScreen.rotation.y = -Math.PI / 2;
     group.add(sideScreen);
 
     W.sign('数据大屏  DATA WALL', '机房 / 仓库状态 / 设备参数总览', 8.4, 0.8,
-      69.4, 8.0, 9.6, group, -Math.PI / 2, { bg: '#0d2237', bar: '#35c5f1' });
+      99.4, 8.0, 9.6, group, -Math.PI / 2, { bg: '#0d2237', bar: '#35c5f1' });
 
     draw();
     W.anim(function (t) {

@@ -15,14 +15,16 @@ import { WH } from './namespace.js';
   var T = THREE;
 
   var ZONES = {
-    A: [-24, 1.2, -6],
-    B: [16, 1.2, -14],
-    C: [-10, 1.2, 26],
-    D: [39, 1.2, 26],
-    E: [25, 1.2, 11],
-    F: [41, 1.2, -14],
-    M: [60, 2.2, 6],
-    入口: [45, 2.2, 34]
+    P: [-47, 1.2, -27],
+    Q: [-47, 1.2, 12],
+    A: [9, 1.2, -23],
+    B: [54, 1.2, -30],
+    C: [-24, 1.2, 38],
+    D: [53, 1.2, 38],
+    E: [54, 1.2, 25],
+    F: [54, 1.2, -2],
+    M: [90, 2.2, 6],
+    入口: [67.6, 2.2, 50]
   };
 
   var COLORS = {
@@ -102,7 +104,7 @@ import { WH } from './namespace.js';
   /**
    * 打一圈联动光环
    * @param {string} device 设备名（可为空）
-   * @param {string} zone   功能区 A/B/C/D/E/F/M
+   * @param {string} zone   功能区 P/Q/A/B/C/D/E/F/M
    * @param {string} level  P0 / P1 / P2 / 空
    */
   function pulse(device, zone, level) {

@@ -4,12 +4,13 @@ import { computed, onBeforeUnmount, ref } from 'vue';
 
 export const DEMO_STEPS = [
   { view: 'cut', title: '入口 · RFID 门禁', text: '员工刷卡 → 平台鉴权 → 自动门与闸机联动放行；异常卡连续 3 次触发 R07 锁定与声光告警。', ms: 9000 },
-  { view: 'aerial', title: 'A 区 · 存储环境感知', text: '7 排 4 层货架，端头布设温湿度 / CO2 / PM2.5 / 光照 / 震动节点，超限自动联动排风、加湿与空调。', ms: 9000 },
-  { view: 'dock', title: 'B 区 · 冷链 2~8℃', text: '封闭冷库内墙贴装传感器与执行器，空调 / 加热 / 加湿 / 水帘闭环调节，LoRa 远端冗余监测。', ms: 9000 },
-  { view: 'racks', title: 'F 区 · 安防与消防', text: '烟感、火焰、红外对射与声光报警联动；告警帧实时推到桌面通知和 3D 场景光环。', ms: 9000 },
-  { view: 'access', title: 'E 区 · 机柜与人工核验', text: '机柜列、办公工位与人工核验台；设备部署方案可导出 JSON，与设计图逐台对账。', ms: 9000 },
-  { view: 'mroom', title: 'M 机房 · 数据大屏', text: '扩建机房数据大屏实时刷新：设备类型分布、五区状态总览、已装设备明细与链路状态。', ms: 10000 },
-  { view: 'plan', title: '空中俯瞰 · 五网融合', text: 'ZigBee / LoRa / NB-IoT / WiFi / 有线五网融合；仿真平台通过本地串口 / TCP 把虚拟设备接入本系统。', ms: 10000 }
+  { view: 'aerial', title: 'P 区 · 智能制造产线', text: '两条自动化产线：输送带流转、工位机台三色灯、机械臂协同；转速 / 扭矩 / 震动传感器实时采集设备健康。', ms: 9000 },
+  { view: 'sort', title: 'C 区 · 出入库分拣', text: '输送线穿过 RFID 超高频龙门，整托货物行进中完成一物一码复核；AGV 沿物流通道自动配送。', ms: 9000 },
+  { view: 'dock', title: 'A 区 · 立体仓储', text: '7 排 4 层货架，端头布设温湿度 / CO2 / PM2.5 / 光照 / 震动节点，超限自动联动排风、加湿与空调。', ms: 9000 },
+  { view: 'racks', title: 'B 区 · 冷链 2~8℃', text: '封闭冷库内墙贴装传感器与执行器，空调 / 加热 / 加湿 / 水帘闭环调节，LoRa 远端冗余监测。', ms: 9000 },
+  { view: 'access', title: 'D 区 · 门禁与办公', text: '三通道摆臂闸机、人脸识别与考勤屏构成人员闭环；玻璃隔断办公区内调度工位实时核验。', ms: 9000 },
+  { view: 'mroom', title: 'M 机房 · 数据大屏', text: '扩建机房数据大屏实时刷新：设备类型分布、分区状态总览、已装设备明细与链路状态。', ms: 10000 },
+  { view: 'plan', title: '空中俯瞰 · 数字工厂', text: '生产 / 仓储 / 冷链 / 办公 / 物流全域一张图；按 O 键打开全流程自动化检测大屏，掌握产量、质量、能耗与告警。', ms: 10000 }
 ];
 
 export function useDemo(iot) {

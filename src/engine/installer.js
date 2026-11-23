@@ -5,9 +5,13 @@
 import * as THREE from 'three';
 import { WH } from './namespace.js';
 /* ============================================================
- * installer.js — 自定义设备安装
+ * installer.js — 自定义设备安装（工业安装规范拟真化）
  *  · 左侧「设备库」按模块/关键词挑设备
  *  · 点击场景（地面 / 墙面）安装，R 旋转，Esc 取消，右键拆除
+ *  · 地面安装：混凝土基座 + 镀锌法兰板 + 地脚螺栓；墙面安装：镀锌背板 + 膨胀螺栓
+ *  · 每台设备自动接驳电源线（红）/ 信号线（青），落地或沿墙垂落至线槽
+ *  · 网格吸附（地面 0.5m / 墙面 0.25m）+ 与现有设备的碰撞检测
+ *  · 安装动效：弹性落位 + 校准光环扩散
  *  · 安装结果写入 localStorage，并驱动机房数据大屏
  * ============================================================ */
 (function (W) {
@@ -15,6 +19,17 @@ import { WH } from './namespace.js';
   var T = THREE;
   var KEY = 'wb.install.v1';
   var DEV_W = 0.30, DEV_H = 0.36, DEV_D = 0.12;
+
+  /* 安装工艺常量 */
+  var PLINTH_H = 0.07;                 // 混凝土基座高
+  var FLANGE_H = 0.02;                 // 镀锌法兰板厚
+  var FLOOR_LIFT = PLINTH_H + FLANGE_H;      // 地面安装设备底面抬升量（基座+法兰正好落地）
+  var SNAP_FLOOR = 0.5, SNAP_WALL = 0.25;
+  var COLLIDE_R = 0.55;
+  var TRAY_Y = 0.15;                   // 墙面线槽高度
+  var COL_OK = 0x35c5f1, COL_OK_EDGE = 0x7fe3ff;
+  var COL_BAD = 0xff6257, COL_BAD_EDGE = 0xff8f86;
+  var COL_POWER = 0xa03b2c, COL_SIGNAL = 0x2f86ad;
 
   var INSTALL = {
     devices: [],       // {id,name,module,x,y,z,ry,value,unit,online,alarm}
@@ -30,17 +45,36 @@ import { WH } from './namespace.js';
   var dom = {};
   var yawBase = 0;
 
+  /* ---------------- 总平面契约（运行时读取，环境模块可整体改尺寸） ---------------- */
+  function cfg() {
+    var C = W.CFG || {};
+    return { HW: C.HW || 80, HD: C.HD || 48, EAVE: C.EAVE || 16 };
+  }
+  function annex() {
+    return W.ANNEX || { x0: 80, x1: 100, z0: -4, z1: 16, floorY: 0.37 };
+  }
+  /* 某点脚下的地坪标高（机房架空地板略高） */
+  function floorYAt(x, z) {
+    var A = annex();
+    if (x >= A.x0 && x <= A.x1 && z >= A.z0 && z <= A.z1) return A.floorY + 0.03;
+    return 0.03;
+  }
+
   /* ---------------- 表面定义：地面 + 厂房/机房墙面 ---------------- */
   function surfaces() {
-    var A = W.ANNEX || { x0: 50, x1: 70, z0: -4, z1: 16, floorY: 0.37 };
+    var C = cfg(), A = annex();
+    var fx = C.HW - 1, fz = C.HD - 1;        // 厂房内空
+    var wx = C.HW - 0.4, wz = C.HD - 0.4;    // 墙面位置
+    var top = C.EAVE - 2;                    // 可安装高度上限
     return [
-      { kind: 'floor', y: 0.03, x0: -49, x1: 49, z0: -31, z1: 31 },
+      { kind: 'floor', y: 0.03, x0: -fx, x1: fx, z0: -fz, z1: fz },
       { kind: 'floor', y: A.floorY + 0.03, x0: A.x0 + 0.8, x1: A.x1 - 0.8, z0: A.z0 + 0.8, z1: A.z1 - 0.8 },
-      { kind: 'wallX', x: -49.6, nx: 1, z0: -31, z1: 31, y0: 0.3, y1: 12 },
-      { kind: 'wallZ', z: -31.6, nz: 1, x0: -49, x1: 49, y0: 0.3, y1: 12 },
-      { kind: 'wallZ', z: 31.6, nz: -1, x0: -49, x1: 49, y0: 0.3, y1: 12 },
-      { kind: 'wallX', x: 49.6, nx: -1, z0: -31, z1: 3.6, y0: 0.3, y1: 12 },
-      { kind: 'wallX', x: 49.6, nx: -1, z0: 9.4, z1: 31, y0: 0.3, y1: 12 },
+      { kind: 'wallX', x: -wx, nx: 1, z0: -fz, z1: fz, y0: 0.3, y1: top },
+      { kind: 'wallZ', z: -wz, nz: 1, x0: -fx, x1: fx, y0: 0.3, y1: top },
+      { kind: 'wallZ', z: wz, nz: -1, x0: -fx, x1: fx, y0: 0.3, y1: top },
+      /* 东墙：z 4..9 为人行门洞，墙体断开两段 */
+      { kind: 'wallX', x: wx, nx: -1, z0: -fz, z1: 4, y0: 0.3, y1: top },
+      { kind: 'wallX', x: wx, nx: -1, z0: 9, z1: fz, y0: 0.3, y1: top },
       { kind: 'wallZ', z: A.z0 + 0.4, nz: 1, x0: A.x0, x1: A.x1, y0: 0.4, y1: 7.6 },
       { kind: 'wallZ', z: A.z1 - 0.4, nz: -1, x0: A.x0, x1: A.x1, y0: 0.4, y1: 7.6 },
       { kind: 'wallX', x: A.x1 - 0.4, nx: -1, z0: A.z0, z1: A.z1, y0: 0.4, y1: 7.6 }
@@ -61,6 +95,45 @@ import { WH } from './namespace.js';
       if (!best || t < best.t) best = { t: t, p: p, s: s };
     });
     return best;
+  }
+
+  /* ---------------- 落点计算：ghost 预览与 placeAt 共用 ---------------- */
+  function snap(v, step) { return Math.round(v / step) * step; }
+
+  function conflicts(x, z) {
+    for (var i = 0; i < INSTALL.devices.length; i++) {
+      var d = INSTALL.devices[i];
+      var dx = d.x - x, dz = d.z - z;
+      if (dx * dx + dz * dz < COLLIDE_R * COLLIDE_R) return true;
+    }
+    return false;
+  }
+
+  function placementFor(hit) {
+    if (!hit) return null;
+    var s = hit.s, p = hit.p;
+    var pl = { wall: s.kind !== 'floor', conflict: false };
+    if (s.kind === 'floor') {
+      var m = 0.4;
+      pl.x = snap(Math.max(s.x0 + m, Math.min(s.x1 - m, p.x)), SNAP_FLOOR);
+      pl.z = snap(Math.max(s.z0 + m, Math.min(s.z1 - m, p.z)), SNAP_FLOOR);
+      pl.y = s.y + FLOOR_LIFT;
+      pl.ry = (INSTALL.rot || 0);
+    } else {
+      var nx = s.nx || 0, nz = s.nz || 0;
+      /* 沿墙方向 / 高度分别吸附 0.25m，设备不越出墙面 */
+      var u = s.kind === 'wallX' ? p.z : p.x;
+      var u0 = (s.kind === 'wallX' ? s.z0 : s.x0) + DEV_W / 2 + 0.05;
+      var u1 = (s.kind === 'wallX' ? s.z1 : s.x1) - DEV_W / 2 - 0.05;
+      u = snap(Math.max(u0, Math.min(u1, u)), SNAP_WALL);
+      var vy = snap(Math.max(s.y0 + DEV_H / 2, Math.min(s.y1 - DEV_H / 2, p.y)), SNAP_WALL);
+      pl.ry = Math.atan2(nx, nz) + (INSTALL.rot || 0);
+      if (s.kind === 'wallX') { pl.x = s.x + nx * (DEV_D / 2 + 0.01); pl.z = u; }
+      else { pl.x = u; pl.z = s.z + nz * (DEV_D / 2 + 0.01); }
+      pl.y = vy - DEV_H / 2;
+    }
+    pl.conflict = conflicts(pl.x, pl.z);
+    return pl;
   }
 
   /* ---------------- 设备遥测（按名称推断量纲） ---------------- */
@@ -93,20 +166,164 @@ import { WH } from './namespace.js';
     return 'env';
   }
 
+  /* ---------------- 安装件：基座 / 背板 / 螺栓 / 格兰头 ---------------- */
+  var GALV = null;
+  function galvMat() {
+    if (!GALV) {
+      GALV = new T.MeshStandardMaterial({ color: 0xa7b6c0, roughness: 0.34, metalness: 0.85 });
+    }
+    return GALV;
+  }
+
+  function mountHardware(g, rec) {
+    var M = W.mat;
+    if (rec.wall) {
+      /* 镀锌安装背板（比设备大 0.06m）+ 4 颗膨胀螺栓 */
+      W.box(DEV_W + 0.06, DEV_H + 0.06, 0.025, galvMat(), 0, DEV_H / 2, -(DEV_D / 2 + 0.014), g, false, false);
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(function (c) {
+        var b = W.cyl(0.011, 0.011, 0.034, M.steelDark,
+          c[0] * (DEV_W / 2 - 0.005), DEV_H / 2 + c[1] * (DEV_H / 2 - 0.005),
+          -(DEV_D / 2 + 0.014), g, 8, false);
+        b.rotation.x = Math.PI / 2;
+      });
+    } else {
+      /* 混凝土基座 + 镀锌法兰板 + 四角地脚螺栓 */
+      W.box(0.46, PLINTH_H, 0.34, M.concrete, 0, -FLOOR_LIFT + PLINTH_H / 2, 0, g, false, true);
+      W.box(0.4, FLANGE_H, 0.34, galvMat(), 0, -FLANGE_H / 2, 0, g, false, false);
+      [[-0.16, -0.13], [0.16, -0.13], [0.16, 0.13], [-0.16, 0.13]].forEach(function (p) {
+        W.cyl(0.012, 0.012, 0.028, M.steelDark, p[0], 0.004, p[1], g, 8, false);
+      });
+    }
+    /* 设备底部进线格兰头 */
+    W.cyl(0.018, 0.018, 0.05, M.dark, DEV_W / 2 - 0.05, 0, 0, g, 10, false);
+  }
+
+  /* ---------------- 线缆接驳：电源（红）+ 信号（青） ---------------- */
+  function hashStr(s) {
+    var h = 0;
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) & 0x7fffffff;
+    return h;
+  }
+
+  /* 世界坐标路径 → 设备组局部坐标（平移后绕 Y 反旋 -ry），随组一起增删 */
+  function localize(rec, pts) {
+    var c = Math.cos(rec.ry || 0), s = Math.sin(rec.ry || 0);
+    return pts.map(function (p) {
+      var dx = p[0] - rec.x, dy = p[1] - rec.y, dz = p[2] - rec.z;
+      return [dx * c - dz * s, dy, dx * s + dz * c];
+    });
+  }
+
+  function cablePaths(rec) {
+    var ry = rec.ry || 0;
+    var nx = Math.sin(ry), nz = Math.cos(ry);
+    var fy = floorYAt(rec.x, rec.z);
+    /* 格兰头（设备底部进线口）的世界坐标 */
+    var gx = rec.x + (DEV_W / 2 - 0.05) * Math.cos(ry);
+    var gz = rec.z - (DEV_W / 2 - 0.05) * Math.sin(ry);
+    var power, off;
+    if (!rec.wall) {
+      /* 格兰头 → 垂直落地 → 沿地面向设备背面爬 0.6~1.0m（长度按 id 稳定取） */
+      var L = 0.6 + (hashStr(rec.id) % 5) * 0.1;
+      var cy = fy + 0.02;
+      var bx = -nx, bz = -nz;
+      power = [
+        [gx, rec.y + 0.01, gz],
+        [gx, cy + 0.05, gz],
+        [gx, cy, gz],
+        [gx + bx * L * 0.5, cy, gz + bz * L * 0.5],
+        [gx + bx * L, cy, gz + bz * L]
+      ];
+      off = [-nz * 0.035, 0, nx * 0.035];
+    } else {
+      /* 格兰头 → 贴墙（法线偏移 0.02）垂落到线槽高度 → 沿墙水平 0.5m */
+      var trayY = Math.max(TRAY_Y, fy + 0.12);
+      if (trayY > rec.y - 0.10) trayY = fy + 0.02;   // 装得太低：直接贴地坪走线
+      var wx = rec.x - nx * (DEV_D / 2 + 0.01), wz = rec.z - nz * (DEV_D / 2 + 0.01);
+      var ox = wx + nx * 0.02, oz = wz + nz * 0.02;
+      var tx = -nz, tz = nx;
+      power = [
+        [gx, rec.y + 0.01, gz],
+        [ox, rec.y - 0.02, oz],
+        [ox, trayY + 0.08, oz],
+        [ox, trayY, oz],
+        [ox + tx * 0.25, trayY, oz + tz * 0.25],
+        [ox + tx * 0.5, trayY, oz + tz * 0.5]
+      ];
+      off = [tx * 0.03 + nx * 0.008, 0, tz * 0.03 + nz * 0.008];
+    }
+    var signal = power.map(function (p) { return [p[0] + off[0], p[1] + off[1], p[2] + off[2]]; });
+    return [power, signal];
+  }
+
+  function buildCables(g, rec) {
+    var paths = cablePaths(rec);
+    var tube = W.tubeMesh([
+      { pts: localize(rec, paths[0]), color: COL_POWER, r: 0.01 },
+      { pts: localize(rec, paths[1]), color: COL_SIGNAL, r: 0.008 }
+    ], { parent: g, name: '线缆·' + rec.name, step: 0.08, maxSeg: 22 });
+    tube.castShadow = false;
+    tube.receiveShadow = false;
+  }
+
+  /* ---------------- 安装动效（一次性 animator，完成自动移除） ---------------- */
+  var fxList = [], fxBound = false;
+  function addFx(fn) {
+    fxList.push(fn);
+    if (!fxBound) {
+      fxBound = true;
+      W.anim(function (t, dt) {
+        for (var i = fxList.length - 1; i >= 0; i--) {
+          if (fxList[i](dt) === false) fxList.splice(i, 1);
+        }
+      });
+    }
+  }
+
+  function easeOutBack(k) {
+    var c1 = 1.70158, c3 = c1 + 1;
+    return 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2);
+  }
+
+  function playInstallFx(g, rec) {
+    var DUR = 0.45;
+    g.scale.setScalar(0.65);
+    /* 脚下校准光环：0.4 → 1.6m 扩散并淡出 */
+    var ringGeo = new T.RingGeometry(0.42, 0.5, 48);
+    var ringMat = new T.MeshBasicMaterial({
+      color: 0x35c5f1, transparent: true, opacity: 0.85,
+      side: T.DoubleSide, depthWrite: false
+    });
+    var ring = new T.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(rec.x, floorYAt(rec.x, rec.z) + 0.03, rec.z);
+    scene.add(ring);
+    var e = 0;
+    addFx(function (dt) {
+      e += dt;
+      var k = Math.min(1, e / DUR);
+      g.scale.setScalar(0.65 + 0.35 * easeOutBack(k));
+      var kr = Math.min(1, e / 1.0);
+      ring.scale.setScalar((0.4 + (1.6 - 0.4) * kr) / 0.5);
+      ringMat.opacity = 0.85 * (1 - kr);
+      if (kr >= 1) {
+        scene.remove(ring);
+        ringGeo.dispose(); ringMat.dispose();
+        g.scale.setScalar(1);
+        return false;
+      }
+      return true;
+    });
+  }
+
   /* ---------------- 安装 / 拆除 ---------------- */
   function makeDevice(rec) {
     var g = W.DEV.create(rec.name, { w: DEV_W, h: DEV_H, d: DEV_D });
     g.position.set(rec.x, rec.y, rec.z);
     g.rotation.y = rec.ry || 0;
     g.userData.installId = rec.id;
-    /* 墙面安装：加一块小底板 */
-    if (rec.wall) {
-      var nx = Math.sin(rec.ry || 0), nz = Math.cos(rec.ry || 0);
-      var plate = W.box(DEV_W * 1.15, DEV_H * 1.08, 0.03,
-        new T.MeshStandardMaterial({ color: 0x1a2632, roughness: 0.6, metalness: 0.35 }),
-        -nx * (DEV_D / 2 + 0.015), DEV_H / 2, -nz * (DEV_D / 2 + 0.015), g, false, false);
-      void plate;
-    }
+    mountHardware(g, rec);
+    buildCables(g, rec);
     scene.add(g);
     INSTALL.roots.push(g);
     return g;
@@ -114,40 +331,33 @@ import { WH } from './namespace.js';
 
   function addRecord(rec) {
     INSTALL.devices.push(rec);
-    makeDevice(rec);
+    var g = makeDevice(rec);
     save();
     syncCount();
     if (W.DASH) W.DASH.refresh();
+    return g;
   }
 
   function placeAt(hit) {
     if (!INSTALL.current) return;
-    var s = hit.s, p = hit.p;
+    var pl = placementFor(hit);
+    if (!pl) return;
+    if (pl.conflict) { toast('安装位置与现有设备冲突'); return; }
     var rec = {
       id: 'd' + Date.now().toString(36) + Math.floor(Math.random() * 999).toString(36),
       name: INSTALL.current,
       module: moduleOf(INSTALL.current),
-      x: 0, y: 0, z: 0, ry: 0, wall: s.kind !== 'floor',
+      x: pl.x, y: pl.y, z: pl.z, ry: pl.ry, wall: pl.wall,
       value: '', unit: '', online: true, alarm: false
     };
     var tm = telemetry(INSTALL.current);
     rec.value = tm.v; rec.unit = tm.unit;
     rec.alarm = W.rnd() > 0.94;
 
-    if (s.kind === 'floor') {
-      rec.x = Math.max(-48.6, Math.min(69.6, p.x));
-      rec.z = Math.max(-30.6, Math.min(30.6, p.z));
-      rec.y = p.y + 0.01;
-      rec.ry = (INSTALL.rot || 0);
-    } else {
-      var nx = s.nx || 0, nz = s.nz || 0;
-      rec.ry = Math.atan2(nx, nz) + (INSTALL.rot || 0);
-      rec.x = p.x + nx * (DEV_D / 2 + 0.01);
-      rec.z = p.z + nz * (DEV_D / 2 + 0.01);
-      rec.y = p.y - DEV_H / 2;
-    }
-    addRecord(rec);
-    toast('已安装 ' + INSTALL.current + '  ·  ' + (rec.wall ? '墙面' : '地面') + '  X' + rec.x.toFixed(1) + ' Z' + rec.z.toFixed(1));
+    var g = addRecord(rec);
+    playInstallFx(g, rec);
+    toast('基座固定 → 管线接驳 → 校准完成：' + rec.name +
+      ' @X' + rec.x.toFixed(1) + ' Z' + rec.z.toFixed(1));
   }
 
   function removeById(id) {
@@ -174,6 +384,26 @@ import { WH } from './namespace.js';
   }
 
   /* ---------------- 幽灵预览 ---------------- */
+  var ghostMat, ghostEdgeMat, ghostPlateMat, ghostFloorPlate, ghostWallPlate;
+
+  function rectLoop(w, d, mat) {
+    var hw = w / 2, hd = d / 2;
+    var geo = new T.BufferGeometry().setFromPoints([
+      new T.Vector3(-hw, 0, -hd), new T.Vector3(hw, 0, -hd),
+      new T.Vector3(hw, 0, hd), new T.Vector3(-hw, 0, hd)
+    ]);
+    return new T.LineLoop(geo, mat);
+  }
+
+  function setGhostState(wall, bad) {
+    ghostMat.color.setHex(bad ? COL_BAD : COL_OK);
+    var edgeCol = bad ? COL_BAD_EDGE : COL_OK_EDGE;
+    ghostEdgeMat.color.setHex(edgeCol);
+    ghostPlateMat.color.setHex(edgeCol);
+    ghostFloorPlate.visible = !wall;
+    ghostWallPlate.visible = !!wall;
+  }
+
   function updateGhost() {
     if (!INSTALL.active || !INSTALL.current || !INSTALL.ghost) {
       if (INSTALL.ghost) INSTALL.ghost.visible = false;
@@ -184,29 +414,31 @@ import { WH } from './namespace.js';
     var hit = pickSurface(ray.ray);
     var gh = INSTALL.ghost;
     if (!hit) { gh.visible = false; return; }
+    var pl = placementFor(hit);
     gh.visible = true;
-    var s = hit.s, p = hit.p;
-    if (s.kind === 'floor') {
-      gh.position.set(p.x, p.y + 0.01, p.z);
-      gh.rotation.set(0, INSTALL.rot || 0, 0);
-    } else {
-      var nx = s.nx || 0, nz = s.nz || 0;
-      gh.position.set(p.x + nx * (DEV_D / 2 + 0.01), p.y - DEV_H / 2, p.z + nz * (DEV_D / 2 + 0.01));
-      gh.rotation.set(0, Math.atan2(nx, nz) + (INSTALL.rot || 0), 0);
-    }
+    gh.position.set(pl.x, pl.y, pl.z);
+    gh.rotation.set(0, pl.ry, 0);
+    setGhostState(pl.wall, pl.conflict);
   }
 
   function buildGhost() {
     var g = new T.Group();
-    var boxMat = new T.MeshBasicMaterial({
-      color: 0x35c5f1, transparent: true, opacity: 0.22, depthWrite: false
+    ghostMat = new T.MeshBasicMaterial({
+      color: COL_OK, transparent: true, opacity: 0.22, depthWrite: false
     });
-    var edge = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(DEV_W, DEV_H, DEV_D)),
-      new T.LineBasicMaterial({ color: 0x7fe3ff, transparent: true, opacity: 0.9 }));
+    ghostEdgeMat = new T.LineBasicMaterial({ color: COL_OK_EDGE, transparent: true, opacity: 0.9 });
+    ghostPlateMat = new T.LineBasicMaterial({ color: COL_OK_EDGE, transparent: true, opacity: 0.95 });
+    var edge = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(DEV_W, DEV_H, DEV_D)), ghostEdgeMat);
     edge.position.y = DEV_H / 2;
-    var b = new T.Mesh(new T.BoxGeometry(DEV_W, DEV_H, DEV_D), boxMat);
+    var b = new T.Mesh(new T.BoxGeometry(DEV_W, DEV_H, DEV_D), ghostMat);
     b.position.y = DEV_H / 2;
-    g.add(b); g.add(edge);
+    /* 安装底板轮廓：地面 = 法兰板大小贴地线框；墙面 = 背板线框贴墙 */
+    ghostFloorPlate = rectLoop(0.4, 0.34, ghostPlateMat);
+    ghostFloorPlate.position.y = -FLOOR_LIFT + 0.005;
+    ghostWallPlate = rectLoop(DEV_W + 0.06, DEV_H + 0.06, ghostPlateMat);
+    ghostWallPlate.rotation.x = Math.PI / 2;
+    ghostWallPlate.position.set(0, DEV_H / 2, -(DEV_D / 2 + 0.014));
+    g.add(b); g.add(edge); g.add(ghostFloorPlate); g.add(ghostWallPlate);
     g.visible = false;
     scene.add(g);
     return g;
@@ -328,14 +560,14 @@ import { WH } from './namespace.js';
   /* ---------------- 示例部署（一键铺几台，便于演示） ---------------- */
   function seed() {
     var demo = [
-      ['温湿度传感器', -20, 2.6, -31.4, 0],
-      ['CO2浓度传感器(433MHz)', -8, 2.9, -31.4, 0],
-      ['烟雾传感器', 12, 4.4, -31.4, 0],
-      ['温湿度传感器(WiFi)', 69.5, 2.4, 1.6, -Math.PI / 2],
-      ['RFID 125K读写器', 50.6, 1.7, 6.5, -Math.PI / 2],
-      ['网关(433MHz)', 58, 2.2, 3.2, 0],
-      ['二维码', -36, 1.3, 12.3, 0],
-      ['火焰传感器', -30, 2.6, 12.4, 0]
+      ['温湿度传感器', -20, 2.6, -47.4, 0],
+      ['CO2浓度传感器(433MHz)', -8, 2.9, -47.4, 0],
+      ['烟雾传感器', 12, 4.4, -47.4, 0],
+      ['温湿度传感器(WiFi)', 99.5, 2.4, 1.6, -Math.PI / 2],
+      ['网关(433MHz)', 99.5, 2.2, 9.5, -Math.PI / 2],
+      ['RFID 125K读写器', 66.0, 1.7, 47.4, Math.PI],
+      ['二维码', -9, 1.3, -3.4, 0],
+      ['火焰传感器', -30, 2.6, -3.4, 0]
     ];
     demo.forEach(function (d) {
       var tm = telemetry(d[0]);

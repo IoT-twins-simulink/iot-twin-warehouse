@@ -1,7 +1,7 @@
 <script setup>
 /* 顶栏：静态骨架 + 「数据 / 演示 / 重置」按钮（Vue 状态），其余按钮由引擎按 id 绑定行为 */
-defineProps({ consoleOpen: Boolean, demoActive: Boolean });
-defineEmits(['toggle', 'demo', 'reset']);
+defineProps({ consoleOpen: Boolean, demoActive: Boolean, inspectOpen: Boolean });
+defineEmits(['toggle', 'demo', 'reset', 'inspect']);
 </script>
 
 <template>
@@ -27,6 +27,15 @@ defineEmits(['toggle', 'demo', 'reset']);
         @click="$emit('toggle')"
       >
         数据 <kbd>I</kbd>
+      </button>
+      <button
+        type="button"
+        :class="'top-btn' + (inspectOpen ? ' primary' : '')"
+        id="topInspect"
+        title="全流程自动化检测大屏 (O)"
+        @click="$emit('inspect')"
+      >
+        大屏 <kbd>O</kbd>
       </button>
       <button
         type="button"

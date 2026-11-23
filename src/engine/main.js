@@ -23,27 +23,30 @@ import { WH } from './namespace.js';
    * godPos + godTarget：上帝视角高空机位；fpPos + fpYaw/fpPitch：第一人称落点。
    */
   var VIEWS = [
-    { id: 'cut', key: '1', name: '入口刷卡', sub: 'CUTAWAY · 全景', fpSub: '传送 · RFID 门口',
-      pos: [88, 76, 104], target: [0, 4, 2], roof: false, shell: false,
-      fpPos: [45.6, 1.7, 41.5], fpYaw: 0, fpPitch: 0.04 },
-    { id: 'aerial', key: '2', name: 'A 货仓区', sub: '俯视 · 货仓', fpSub: '传送 · 货仓主通道',
-      pos: [-40, 42, 40], target: [-24, 2, -8], roof: true, shell: true,
-      fpPos: [-2, 1.7, 18], fpYaw: 0, fpPitch: 0.02 },
-    { id: 'dock', key: '3', name: 'B 冷链区', sub: '俯视 · 冷链', fpSub: '传送 · 冷库门口',
-      pos: [40, 38, 46], target: [16, 2, -14], roof: true, shell: true,
-      fpPos: [16, 1.7, 7.5], fpYaw: 0, fpPitch: -0.02 },
-    { id: 'racks', key: '4', name: 'F 安防区', sub: '俯视 · 安防', fpSub: '传送 · 安防联动区',
-      pos: [70, 36, 20], target: [41, 2, -14], roof: false, shell: false,
-      fpPos: [41, 1.7, 6], fpYaw: 0, fpPitch: -0.02 },
-    { id: 'access', key: '5', name: 'E 办公区', sub: '俯视 · 机柜办公', fpSub: '传送 · 机柜与核验',
-      pos: [50, 34, 44], target: [25, 2, 10], roof: false, shell: false,
-      fpPos: [30, 1.7, 18.5], fpYaw: 0, fpPitch: -0.03 },
+    { id: 'cut', key: '1', name: '入口总览', sub: 'CUTAWAY · 全景', fpSub: '传送 · RFID 门口',
+      pos: [130, 95, 160], target: [0, 4, 4], roof: false, shell: false,
+      fpPos: [67.6, 1.7, 55], fpYaw: 0, fpPitch: 0.04 },
+    { id: 'aerial', key: '2', name: 'P 生产区', sub: '俯视 · 智能制造', fpSub: '传送 · 产线通道',
+      pos: [-92, 50, 4], target: [-47, 2, -27], roof: true, shell: true,
+      fpPos: [-47, 1.7, -8], fpYaw: 0, fpPitch: 0.02 },
+    { id: 'dock', key: '3', name: 'A 仓储区', sub: '俯视 · 立体货架', fpSub: '传送 · 仓储主通道',
+      pos: [52, 44, 16], target: [9, 2, -23], roof: true, shell: true,
+      fpPos: [9, 1.7, -2], fpYaw: 0, fpPitch: -0.02 },
+    { id: 'racks', key: '4', name: 'B 冷链区', sub: '俯视 · 冷链', fpSub: '传送 · 冷库门口',
+      pos: [92, 42, -36], target: [54, 2, -30], roof: false, shell: false,
+      fpPos: [32, 1.7, -30], fpYaw: -1.2, fpPitch: -0.02 },
+    { id: 'access', key: '5', name: 'D 门禁办公', sub: '俯视 · 人员与办公', fpSub: '传送 · 闸机通道',
+      pos: [86, 38, 62], target: [56, 2, 34], roof: false, shell: false,
+      fpPos: [67.6, 1.7, 44], fpYaw: 0, fpPitch: -0.03 },
     { id: 'plan', key: '6', name: '空中俯瞰', sub: 'PLAN · 正投影', fpSub: '飞天 · 全景俯瞰',
-      pos: [0, 190, 0.01], target: [0, 0, 0], roof: false, shell: false,
-      fpPos: [0, 26, 58], fpYaw: 0, fpPitch: -0.52 },
+      pos: [0, 270, 0.01], target: [0, 0, 0], roof: false, shell: false,
+      fpPos: [0, 34, 84], fpYaw: 0, fpPitch: -0.52 },
     { id: 'mroom', key: '7', name: 'M 机房', sub: '扩建 · 机房大屏', fpSub: '传送 · 机房数据大屏',
-      pos: [40, 26, 40], target: [62, 3, 8], roof: false, shell: false,
-      fpPos: [53, 1.9, 12.5], fpYaw: -1.35, fpPitch: -0.02 }
+      pos: [66, 28, 44], target: [92, 3, 8], roof: false, shell: false,
+      fpPos: [83, 1.9, 12.5], fpYaw: -1.35, fpPitch: -0.02 },
+    { id: 'sort', key: '8', name: 'C 分拣物流', sub: '俯视 · 出入库分拣', fpSub: '传送 · 分拣线旁',
+      pos: [-58, 42, 68], target: [-24, 2, 38], roof: true, shell: true,
+      fpPos: [-24, 1.7, 33], fpYaw: 0, fpPitch: -0.02 }
   ];
 
   var LAYERS = [
@@ -56,30 +59,36 @@ import { WH } from './namespace.js';
   ];
 
   var HOTSPOTS = [
-    { id: 'H01', pos: [45.6, 2.6, 33.6], tag: '入口 · RFID 125K', title: 'RFID 刷卡通行 / 自动门',
+    { id: 'H01', pos: [67.6, 2.6, 49.4], tag: '入口 · RFID 125K', title: 'RFID 刷卡通行 / 自动门',
       body: '门口两侧 125K 读卡器持续发射射频场：员工刷卡 → 平台鉴权 → 自动平移门开启 → 闸机摆臂放行 → 考勤大屏登记；门楣灯带由红转绿。异常卡连续 3 次触发 R07 锁定与声光告警。',
       stats: [['读卡器', '2 台'], ['频段', '125K / 14443'], ['联动', '自动门·闸机·电磁锁'], ['规则', 'R07 · P0']] },
-    { id: 'H02', pos: [39, 3.4, 25.5], tag: 'D 区 · 人员管理系统', title: '登记 / 打卡 / 自动开门',
+    { id: 'H02', pos: [53, 3.4, 41], tag: 'D 区 · 人员管理系统', title: '登记 / 打卡 / 自动开门',
       body: '登记台负责员工上下班与工牌发放，三通道摆臂闸机、人脸识别立柱、考勤屏与装在闸机、门禁位置的 RFID 读写器（132 台 / 33 类）构成完整闭环。',
       stats: [['设备', '132 台 / 33 类'], ['闸机', '3 通道'], ['考勤', '实时登记'], ['定位', '2.4G RTLS']] },
-    { id: 'H03', pos: [-24, 8.6, -6], tag: 'A 区 · 储存环境感知', title: '货仓区 / 货物环境检测',
+    { id: 'H03', pos: [9, 8.6, -23], tag: 'A 区 · 立体仓储', title: '立体货架 / 货物环境检测',
       body: '7 排 4 层横梁货架，每排端头布设温湿度、CO2、PM2.5、光照、震动、位移等传感节点，顶部排风扇、加湿、空调、照明执行器按规则联动，实时检测货物保存环境状态。',
       stats: [['货架', '7 排 / 4 层'], ['环境检测', '117 台 / 55 类'], ['协议', 'ZigBee · LoRa · NB-IoT'], ['规则', 'R01 · R03']] },
-    { id: 'H04', pos: [16, 7.8, 2], tag: 'B 区 · 冷链仓储', title: '冷链 2~8℃ 与库内监测',
+    { id: 'H04', pos: [54, 7.8, -30], tag: 'B 区 · 冷链仓储', title: '冷链 2~8℃ 与库内监测',
       body: '封闭冷库，传感器与执行器全部贴装在内墙：温湿度、热偶、多协议节点采集，空调、加热、加湿、水帘、排风闭环调节，LoRa 远端冗余监测；库内设货垛、工作台与门帘。',
       stats: [['当前温度', '4.2 ℃'], ['设定', '2 ~ 8 ℃'], ['冗余链路', 'LoRa'], ['规则', 'R02 · R11']] },
-    { id: 'H05', pos: [41, 4, -14], tag: 'F 区 · 安防与消防', title: '安防联动区',
+    { id: 'H05', pos: [54, 4, -2], tag: 'F 区 · 安防与消防', title: '安防联动区',
       body: '烟雾探测器沿室内墙体高位均布，人行门口设红外对射与 RFID 双重检测，货架端头装火焰探测器，配声光告警灯与喷淋。烟 / 火触发后联动蜂鸣器、应急照明、天窗排烟与门禁全开。',
       stats: [['设备', '29 台 / 14 类'], ['红外对射', '2 组'], ['告警', '声光 / 喷淋'], ['规则', 'R04 · R05 · R06']] },
-    { id: 'H06', pos: [30, 3.4, 10], tag: 'E 区 · 机柜与人工核验', title: '机柜 / 办公 / 人工核验',
-      body: '边缘网关机柜列（网关装于机柜顶）、6 个坐着办公的人工核验工位与扫码复核台。断网时本地规则自治，恢复后补传数据。',
-      stats: [['机柜', '14 台'], ['工位', '6 个'], ['网络平台', '14 台 / 7 类'], ['能力', '断网自治']] },
-    { id: 'H07', pos: [-8, 4.2, 24], tag: 'C 区 · 出入库分拣', title: 'RFID 批量盘点通道',
+    { id: 'H06', pos: [54, 3.4, 25], tag: 'E 区 · 综合办公', title: '办公区 / 调度与人工核验',
+      body: '玻璃隔断综合办公区：调度工位、会议区与人工核验台。断网时边缘侧本地规则自治，恢复后补传数据；人员定位与考勤数据实时上屏。',
+      stats: [['工位', '8 个'], ['会议区', '1 处'], ['网络平台', '14 台 / 7 类'], ['能力', '断网自治']] },
+    { id: 'H07', pos: [-24, 4.2, 38], tag: 'C 区 · 出入库分拣', title: 'RFID 批量盘点通道',
       body: '输送线穿过超高频龙门架，整托货物在行进中完成一物一码复核；扫码枪、串口数码屏与人工辅助工位负责异常件补录。',
       stats: [['输送线', '58 m'], ['频段', 'UHF 18000'], ['辅助', '扫码枪 / 数码屏'], ['方式', '一物一码']] },
-    { id: 'H08', pos: [-58, 22, -34], tag: '园区 · 五网融合', title: '园区通信塔',
+    { id: 'H08', pos: [-95, 22, -56], tag: '园区 · 五网融合', title: '园区通信塔',
       body: 'LoRa / NB-IoT / 5G 天线与网关覆盖园区外围及远端冷库。五类无线子网各自双网关冗余，NB-IoT 作为广域备份通道直连云端。',
-      stats: [['无线子网', '5 类'], ['广域备份', 'NB-IoT'], ['网关', '主 / 备'], ['塔高', '25 m']] }
+      stats: [['无线子网', '5 类'], ['广域备份', 'NB-IoT'], ['网关', '主 / 备'], ['塔高', '25 m']] },
+    { id: 'H09', pos: [-47, 6, -27], tag: 'P 区 · 智能制造', title: '自动化生产线',
+      body: '两条自动化产线：输送带流转、加工工位机台配三色状态灯，机械臂协同作业；光电编码器、转速、扭矩、位移、震动传感器实时采集设备健康，AGV 沿物流通道自动配送物料。',
+      stats: [['产线', '2 条'], ['工位机台', '8 台'], ['检测', '转速/扭矩/震动'], ['物流', 'AGV × 2']] },
+    { id: 'H10', pos: [-47, 4, 12], tag: 'Q 区 · 质检包装', title: '质量检测与包装',
+      body: '视觉检测龙门与质检台完成外观与尺寸检测，扫码复核一物一码；不良品自动分流，检测数据实时汇入全流程检测大屏，合格率趋势可追溯。',
+      stats: [['质检台', '4 个'], ['视觉检测', '2 通道'], ['包装台', '2 个'], ['追溯', '一物一码']] }
   ];
   HOTSPOTS.forEach(function (hs, i) { hs.p = i < 6 ? 1 : 2; });
 
@@ -126,9 +135,9 @@ import { WH } from './namespace.js';
 
     scene = new T.Scene();
     W.SCENE = scene;
-    scene.fog = new T.Fog(0xb3cad9, 250, 660);
+    scene.fog = new T.Fog(0xb3cad9, 340, 1100);
 
-    camera = new T.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.12, 1400);
+    camera = new T.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.12, 2400);
     camera.rotation.order = 'YXZ';
     W.CAMERA = camera;
     camera.position.set(0, 1.7, 27);
@@ -138,7 +147,7 @@ import { WH } from './namespace.js';
     controls.dampingFactor = 0.065;
     controls.maxPolarAngle = Math.PI * 0.487;
     controls.minDistance = 14;
-    controls.maxDistance = 460;
+    controls.maxDistance = 760;
     controls.screenSpacePanning = false;
     controls.target.set(0, 4, 2);
     controls.enabled = false;
@@ -155,8 +164,8 @@ import { WH } from './namespace.js';
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(3072, 3072);
     var sc = sunLight.shadow.camera;
-    sc.left = -125; sc.right = 125; sc.top = 125; sc.bottom = -125;
-    sc.near = 1; sc.far = 460;
+    sc.left = -195; sc.right = 195; sc.top = 195; sc.bottom = -195;
+    sc.near = 1; sc.far = 720;
     sunLight.shadow.bias = -0.0005;
     sunLight.shadow.normalBias = 0.02;
     scene.add(sunLight);
@@ -190,8 +199,8 @@ import { WH } from './namespace.js';
       camera.position.z += (-cy * f - sy * r) * sp;
       camera.position.y += v * sp;
       camera.position.y = Math.max(fp.minY, Math.min(fp.maxY, camera.position.y));
-      camera.position.x = Math.max(-190, Math.min(190, camera.position.x));
-      camera.position.z = Math.max(-160, Math.min(160, camera.position.z));
+      camera.position.x = Math.max(-255, Math.min(255, camera.position.x));
+      camera.position.z = Math.max(-210, Math.min(210, camera.position.z));
     }
     applyRotation();
   }
