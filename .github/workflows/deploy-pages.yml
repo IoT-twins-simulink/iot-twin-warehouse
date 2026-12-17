@@ -6,17 +6,15 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 
 concurrency:
   group: pages
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: 打包 Web 静态站点
+  deploy:
+    name: 构建并发布到 gh-pages 分支
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -39,19 +37,13 @@ jobs:
           cache: npm
 
       - name: 安装依赖并构建相对路径产物
-        run: npm ci && npx vite build --base="./"
+        run: npm ci && npx vite build --base="./" && touch dist/.nojekyll
 
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
-
-  deploy:
-    name: 发布到 GitHub Pages
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    needs: build
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - name: 推送构建产物到 gh-pages 分支
+        run: |
+          git -C dist init -b gh-pages
+          git -C dist config user.name "github-actions[bot]"
+          git -C dist config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C dist add -A
+          git -C dist commit -m "deploy: publish V6.0 digital factory to GitHub Pages (${GITHUB_SHA::7})"
+          git -C dist push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:gh-pages

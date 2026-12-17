@@ -75,14 +75,18 @@ npm run tauri:build
 
 ## GitHub 在线编译与发布指南
 
+> 注意：Vite 生产包使用标准 ES Module（`<script type="module">`），直接用浏览器以 `file://` 双击打开 `dist/index.html` 会被浏览器同源策略拦截导致白屏；请使用以下 **Tauri 单文件 EXE**、**GitHub Pages 在线地址** 或本地 `npm run preview` 打开。
+
 本仓库 `.github/workflows/` 已内置完整自动化流水线，无需本地配置交叉编译工具链即可直接在 GitHub 云端完成桌面端与 Web 端编译分发：
 
-1. **自动质量门禁（`.github/workflows/ci.yml`）**
+1. **自动质量门禁与单文件 EXE 在线编译（`.github/workflows/ci.yml`）**
    - `push` / `pull_request` 自动触发：`ESLint + TypeScript + Vitest + Vite Build`、`Playwright Chromium SwiftShader E2E`、`Ubuntu + Windows 双平台 Rust check/test/clippy`。
-2. **一键在线编译桌面安装包（`.github/workflows/release.yml`）**
+   - Windows Runner 会直接执行 `npm run tauri:build:portable`（`tauri build --no-bundle`），将前端页面与 Rust 后端完整打成免安装单文件 `iot-twin-warehouse-v6.0.0-windows-x64-portable.exe`（附带 `SHA256SUMS.txt`），作为 CI Artifact **`iot-twin-warehouse-windows-x64-portable-exe`** 直接下载运行。
+2. **一键在线编译全平台安装包（`.github/workflows/release.yml`）**
    - 打开仓库 **Actions → `GitHub 在线编译与桌面安装包发布` → `Run workflow`**：
-     - `platforms`：`windows-only`（仅 Windows `.exe`/`.msi`，约 5–8 分钟）、`windows-linux`（Windows + Ubuntu `.deb`/`.AppImage`）或 `all`（全三端含 macOS `.dmg`）。
-     - `publish_release`：勾选 `true` 将自动汇总全平台安装包与 `SHA256SUMS.txt` 并创建 GitHub Release；不勾选则直接在本次 Workflow Run 页面底部的 **Artifacts** 下载安装包。
+     - `platforms`：`windows-only`（Windows 单文件便携版 `.exe` + NSIS/MSI 安装包）、`windows-linux`（Windows + Ubuntu `.deb`/`.AppImage`）或 `all`（全三端含 macOS `.dmg`）。
+     - `publish_release`：勾选 `true` 将自动汇总全平台安装包与 `SHA256SUMS.txt` 并创建 GitHub Release；不勾选则直接在本次 Workflow Run 页面底部的 **Artifacts** 下载。
    - 或者推送形如 `git tag v6.0.0 && git push origin v6.0.0` 的语义化版本 Tag，自动完成三端编译并发布正式 Release。
 3. **Web 在线预览版（`.github/workflows/deploy-pages.yml`）**
-   - 合并至 `main` 或手动触发，自动以相对路径 `--base="./"` 打包并发布至 GitHub Pages（在仓库 **Settings → Pages → Source** 选择 **GitHub Actions** 即可启用）。
+   - 合并至 `main` 或手动触发，自动以相对路径 `--base="./"` 打包并推送至 `gh-pages` 分支，同步适配 GitHub Pages 在线访问（仓库 **Settings → Pages → Source** 选择 **`Deploy from a branch` → `gh-pages` / `/ (root)`**；若仓库为 Private 且账户处于 GitHub Free 计划，需将仓库设为 Public 或升级套餐后即可公开访问 Pages URL）。
+

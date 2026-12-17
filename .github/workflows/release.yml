@@ -143,6 +143,10 @@ jobs:
           find src-tauri/target/release/bundle -type f \( \
             -name '*.exe' -o -name '*.msi' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' -o -name '*.app.tar.gz' \
           \) -exec cp -v {} release-assets/ \;
+          APP_VER=$(node -p "require('./package.json').version")
+          if [ "${{ matrix.os }}" = "windows-latest" ] && [ -f "src-tauri/target/release/iot-twin-warehouse.exe" ]; then
+            cp -v "src-tauri/target/release/iot-twin-warehouse.exe" "release-assets/iot-twin-warehouse-v${APP_VER}-windows-x64-portable.exe"
+          fi
           ls -lh release-assets
           (
             cd release-assets

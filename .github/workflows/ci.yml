@@ -50,13 +50,6 @@ jobs:
       - name: Vite 生产构建
         run: npm run build
 
-      - name: 上传 Web 构建产物
-        uses: actions/upload-artifact@v4
-        with:
-          name: web-dist
-          path: dist/
-          retention-days: 7
-
   e2e:
     name: Playwright WebGL E2E 冒烟测试
     runs-on: ubuntu-latest
@@ -115,7 +108,7 @@ jobs:
   rust:
     name: Rust 后端检查与单测 (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -177,3 +170,30 @@ jobs:
       - name: cargo clippy
         working-directory: src-tauri
         run: cargo clippy -- -D warnings
+
+      - name: 编译 Tauri 单文件便携版 EXE (Windows)
+        if: matrix.os == 'windows-latest'
+        run: npm run tauri:build:portable
+
+      - name: 整理单文件便携版 EXE 与 SHA256 校验
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          mkdir -p portable-exe
+          ls -lh src-tauri/target/release/*.exe src-tauri/target/release/*.dll 2>/dev/null || true
+          APP_VER=$(node -p "require('./package.json').version")
+          EXE_SRC="src-tauri/target/release/iot-twin-warehouse.exe"
+          test -f "$EXE_SRC"
+          cp -v "$EXE_SRC" "portable-exe/iot-twin-warehouse-v${APP_VER}-windows-x64-portable.exe"
+          (cd portable-exe && sha256sum *.exe > SHA256SUMS.txt)
+          ls -lh portable-exe
+          cat portable-exe/SHA256SUMS.txt
+
+      - name: 上传 Tauri 单文件便携版 EXE (Windows)
+        if: matrix.os == 'windows-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: iot-twin-warehouse-windows-x64-portable-exe
+          path: portable-exe/
+          retention-days: 30
+
