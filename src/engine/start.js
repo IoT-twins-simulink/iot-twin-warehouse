@@ -4,6 +4,7 @@
 import './namespace.js';
 import './textures.js';
 import './common.js';
+import './lighting.js';
 import './devices.js';
 import './sprites.js';
 import './environment.js';

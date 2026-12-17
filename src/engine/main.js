@@ -1,27 +1,20 @@
 /* ============================================================
- * ES Module 化改造：保留原 IIFE 结构，THREE / WH 命名空间改为显式 import。
- * 依赖顺序由 src/engine/start.js 统一保证。
+ * main.js — V6.0 主渲染器、9 机位漫游、软件 WebGL 降档与 Vue 安全折叠
  * ============================================================ */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { WH } from './namespace.js';
-/* ============================================================
- * main.js — 第一人称飞行漫游 / 上帝视角、截图、全屏沉浸、性能自适应
- * three.js r128 UMD，全部本地依赖，双击 index.html 即可运行。
- * ============================================================ */
+
 (function () {
   'use strict';
   var T = THREE, W = window.WH, S = W.state;
   var $ = function (id) { return document.getElementById(id); };
-  /* 数据源模式：demo = 内置模拟；live = 只认真实数据；mixed = 两者都显示 */
   S.dataMode = S.dataMode || 'demo';
   S.hasRealSpark = false;
   S.hasRealData = false;
   var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  /* ---------------- 机位 / 传送点 ----------------
-   * godPos + godTarget：上帝视角高空机位；fpPos + fpYaw/fpPitch：第一人称落点。
-   */
+  /* ---------------- 9 大机位 + 隐式分区定位别名 ---------------- */
   var VIEWS = [
     { id: 'cut', key: '1', name: '入口总览', sub: 'CUTAWAY · 全景', fpSub: '传送 · RFID 门口',
       pos: [130, 95, 160], target: [0, 4, 4], roof: false, shell: false,
@@ -46,8 +39,19 @@ import { WH } from './namespace.js';
       fpPos: [83, 1.9, 12.5], fpYaw: -1.35, fpPitch: -0.02 },
     { id: 'sort', key: '8', name: 'C 分拣物流', sub: '俯视 · 出入库分拣', fpSub: '传送 · 分拣线旁',
       pos: [-58, 42, 68], target: [-24, 2, 38], roof: true, shell: true,
-      fpPos: [-24, 1.7, 33], fpYaw: 0, fpPitch: -0.02 }
+      fpPos: [-24, 1.7, 33], fpYaw: 0, fpPitch: -0.02 },
+    { id: 'qc', key: '9', name: 'Q 质检区', sub: '俯视 · 视觉与包装', fpSub: '传送 · 质检工位',
+      pos: [-84, 34, 38], target: [-47, 2, 12], roof: false, shell: false,
+      fpPos: [-47, 1.7, 2], fpYaw: Math.PI, fpPitch: -0.04 }
   ];
+
+  var VIEW_ALIASES = {
+    security: {
+      id: 'security', name: 'F 安防消防',
+      pos: [76, 24, 20], target: [54, 2, -2], roof: false, shell: false,
+      fpPos: [44, 1.7, 7], fpYaw: -0.75, fpPitch: -0.02
+    }
+  };
 
   var LAYERS = [
     { id: 'roof', name: '厂房屋顶', key: 'R' },
@@ -55,13 +59,14 @@ import { WH } from './namespace.js';
     { id: 'sensors', name: '感知节点', key: 'N' },
     { id: 'flow', name: '数据链路', key: 'K' },
     { id: 'traffic', name: '作业动态', key: 'T' },
-    { id: 'labels', name: '热点标签', key: 'L' }
+    { id: 'labels', name: '热点标签', key: 'L' },
+    { id: 'heatmap', name: '温度热力', key: 'V' }
   ];
 
   var HOTSPOTS = [
     { id: 'H01', pos: [67.6, 2.6, 49.4], tag: '入口 · RFID 125K', title: 'RFID 刷卡通行 / 自动门',
       body: '门口两侧 125K 读卡器持续发射射频场：员工刷卡 → 平台鉴权 → 自动平移门开启 → 闸机摆臂放行 → 考勤大屏登记；门楣灯带由红转绿。异常卡连续 3 次触发 R07 锁定与声光告警。',
-      stats: [['读卡器', '2 台'], ['频段', '125K / 14443'], ['联动', '自动门·闸机·电磁锁'], ['规则', 'R07 · P0']] },
+      stats: [['读卡器', '2 台'], ['频段', '125K / 14443'], ['联动', '自动门·闸机·电磁锁'], ['规则', 'R07 · P1']] },
     { id: 'H02', pos: [53, 3.4, 41], tag: 'D 区 · 人员管理系统', title: '登记 / 打卡 / 自动开门',
       body: '登记台负责员工上下班与工牌发放，三通道摆臂闸机、人脸识别立柱、考勤屏与装在闸机、门禁位置的 RFID 读写器（132 台 / 33 类）构成完整闭环。',
       stats: [['设备', '132 台 / 33 类'], ['闸机', '3 通道'], ['考勤', '实时登记'], ['定位', '2.4G RTLS']] },
@@ -69,22 +74,22 @@ import { WH } from './namespace.js';
       body: '7 排 4 层横梁货架，每排端头布设温湿度、CO2、PM2.5、光照、震动、位移等传感节点，顶部排风扇、加湿、空调、照明执行器按规则联动，实时检测货物保存环境状态。',
       stats: [['货架', '7 排 / 4 层'], ['环境检测', '117 台 / 55 类'], ['协议', 'ZigBee · LoRa · NB-IoT'], ['规则', 'R01 · R03']] },
     { id: 'H04', pos: [54, 7.8, -30], tag: 'B 区 · 冷链仓储', title: '冷链 2~8℃ 与库内监测',
-      body: '封闭冷库，传感器与执行器全部贴装在内墙：温湿度、热偶、多协议节点采集，空调、加热、加湿、水帘、排风闭环调节，LoRa 远端冗余监测；库内设货垛、工作台与门帘。',
-      stats: [['当前温度', '4.2 ℃'], ['设定', '2 ~ 8 ℃'], ['冗余链路', 'LoRa'], ['规则', 'R02 · R11']] },
+      body: '封闭冷库，传感器与执行器全部贴装在内墙：温湿度、热偶、多协议节点采集，空调、加热、加湿、水帘、排风闭环调节，LoRa 远端冗余监测；超温触发 R02 自动关门闭环。',
+      stats: [['设定区间', '2 ~ 8 ℃'], ['冗余链路', 'LoRa'], ['闭环联动', '冷库门自动闭合'], ['规则', 'R02 · R11']] },
     { id: 'H05', pos: [54, 4, -2], tag: 'F 区 · 安防与消防', title: '安防联动区',
-      body: '烟雾探测器沿室内墙体高位均布，人行门口设红外对射与 RFID 双重检测，货架端头装火焰探测器，配声光告警灯与喷淋。烟 / 火触发后联动蜂鸣器、应急照明、天窗排烟与门禁全开。',
-      stats: [['设备', '29 台 / 14 类'], ['红外对射', '2 组'], ['告警', '声光 / 喷淋'], ['规则', 'R04 · R05 · R06']] },
+      body: '烟雾探测器沿室内墙体高位均布，人行门口设红外对射与 RFID 双重检测，货架端头装火焰探测器，配声光告警灯与喷淋。烟 / 火触发后联动声光爆闪、消防喷淋水雾与门禁应急全开。',
+      stats: [['设备', '29 台 / 14 类'], ['红外对射', '2 组'], ['告警', '声光 / 喷淋水雾'], ['规则', 'R04 · R05 · R06']] },
     { id: 'H06', pos: [54, 3.4, 25], tag: 'E 区 · 综合办公', title: '办公区 / 调度与人工核验',
       body: '玻璃隔断综合办公区：调度工位、会议区与人工核验台。断网时边缘侧本地规则自治，恢复后补传数据；人员定位与考勤数据实时上屏。',
       stats: [['工位', '8 个'], ['会议区', '1 处'], ['网络平台', '14 台 / 7 类'], ['能力', '断网自治']] },
     { id: 'H07', pos: [-24, 4.2, 38], tag: 'C 区 · 出入库分拣', title: 'RFID 批量盘点通道',
       body: '输送线穿过超高频龙门架，整托货物在行进中完成一物一码复核；扫码枪、串口数码屏与人工辅助工位负责异常件补录。',
-      stats: [['输送线', '58 m'], ['频段', 'UHF 18000'], ['辅助', '扫码枪 / 数码屏'], ['方式', '一物一码']] },
+      stats: [['输送线', '92 m'], ['频段', 'UHF 18000'], ['辅助', '扫码枪 / 数码屏'], ['方式', '一物一码']] },
     { id: 'H08', pos: [-95, 22, -56], tag: '园区 · 五网融合', title: '园区通信塔',
       body: 'LoRa / NB-IoT / 5G 天线与网关覆盖园区外围及远端冷库。五类无线子网各自双网关冗余，NB-IoT 作为广域备份通道直连云端。',
       stats: [['无线子网', '5 类'], ['广域备份', 'NB-IoT'], ['网关', '主 / 备'], ['塔高', '25 m']] },
     { id: 'H09', pos: [-47, 6, -27], tag: 'P 区 · 智能制造', title: '自动化生产线',
-      body: '两条自动化产线：输送带流转、加工工位机台配三色状态灯，机械臂协同作业；光电编码器、转速、扭矩、位移、震动传感器实时采集设备健康，AGV 沿物流通道自动配送物料。',
+      body: '两条自动化产线：输送带流转、加工工位机台配三色状态灯，6 轴伺服机械臂协同作业；支持检测大屏与规则引擎双向启停联锁。',
       stats: [['产线', '2 条'], ['工位机台', '8 台'], ['检测', '转速/扭矩/震动'], ['物流', 'AGV × 2']] },
     { id: 'H10', pos: [-47, 4, 12], tag: 'Q 区 · 质检包装', title: '质量检测与包装',
       body: '视觉检测龙门与质检台完成外观与尺寸检测，扫码复核一物一码；不良品自动分流，检测数据实时汇入全流程检测大屏，合格率趋势可追溯。',
@@ -94,48 +99,62 @@ import { WH } from './namespace.js';
 
   var EVENTS = [
     { tag: 'R01', cls: 'ok', text: 'A 区温度 22.4℃，排风扇待机' },
-    { tag: 'IN', cls: '', text: '皖A·3041 停靠 D1，开始卸货' },
+    { tag: 'IN', cls: '', text: '皖A·3041 停靠 D2，开始卸货' },
     { tag: 'RFID', cls: '', text: 'UHF 通道识别托盘 24 件，SKU A-2041' },
     { tag: 'ACC', cls: 'ok', text: '张工 125K 刷卡通行，闸机开启' },
     { tag: 'R11', cls: 'ok', text: 'B 区 4.2℃，冷链闭环正常' },
     { tag: 'OUT', cls: '', text: '皖A·6281 完成出库复核，驶离园区' },
     { tag: 'NET', cls: '', text: '五网网关心跳正常，边缘规则在线' },
-    { tag: 'R13', cls: 'warn', text: 'PM2.5 接近阈值，新风预启动' },
+    { tag: 'R09', cls: 'warn', text: 'PM2.5 接近阈值，新风预启动' },
     { tag: 'PWR', cls: 'ok', text: '分区计量完成，负载优先级已刷新' },
     { tag: 'CAM', cls: '', text: '8 路视频巡检完成，无异常事件' }
   ];
 
-  /* ---------------- 状态 ---------------- */
-  var renderer, scene, camera, controls, clock, canvas, sunLight;
-  var mode = 'fp';                       // 'fp' 第一人称 | 'god' 上帝视角
+  var renderer, scene, camera, controls, clock, canvas, sunLight, hemiLight, ambientLight, fillLight;
+  var mode = 'fp';
   var fp = {
     yaw: 0, pitch: 0, keys: {}, dragging: false, locked: false,
     lastX: 0, lastY: 0, speed: 14, boost: 2.8,
-    minY: 0.35, maxY: 150      // 最低可贴近地面，飞高后按 Shift 能明显落回
+    minY: 0.35, maxY: 150
   };
   var flight = null, autoOrbit = false;
   var frameCount = 0, lowSamples = 0, basePR = 1;
   var hotEls = [], hudHidden = false, toastTimer = null;
+  var isSoftwareGL = false;
 
-  /* ---------------- 渲染基础设施 ---------------- */
+  function detectSoftwareWebGL() {
+    try {
+      var c = document.createElement('canvas');
+      var gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+      if (!gl) return false;
+      var ext = gl.getExtension('WEBGL_debug_renderer_info');
+      var info = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '') : '';
+      var lc = gl.getExtension('WEBGL_lose_context');
+      if (lc) lc.loseContext();
+      return /swiftshader|llvmpipe|software|mesa offscreen|microsoft basic render/i.test(info);
+    } catch (e) {
+      return false;
+    }
+  }
+
   function initRenderer() {
     canvas = $('scene');
-    renderer = new T.WebGLRenderer({ canvas: canvas, antialias: true, powerPreference: 'high-performance' });
-    basePR = window.innerWidth < 780 ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+    isSoftwareGL = detectSoftwareWebGL();
+    renderer = new T.WebGLRenderer({ canvas: canvas, antialias: !isSoftwareGL, powerPreference: 'high-performance' });
+    basePR = isSoftwareGL ? 0.65 : (window.innerWidth < 780 ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setPixelRatio(basePR);
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = T.PCFSoftShadowMap;
-    // 静态阴影：动态物体已全部改用接触阴影贴片，阴影图只需在图层变化时重算一次
+    renderer.shadowMap.type = isSoftwareGL ? T.BasicShadowMap : T.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
     renderer.outputEncoding = T.sRGBEncoding;
     renderer.toneMapping = T.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.82;
+    renderer.toneMappingExposure = 0.92;
 
     scene = new T.Scene();
     W.SCENE = scene;
-    scene.fog = new T.Fog(0xb3cad9, 340, 1100);
+    scene.fog = new T.Fog(0xb6cad8, 360, 1180);
 
     camera = new T.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.12, 2400);
     camera.rotation.order = 'YXZ';
@@ -146,23 +165,25 @@ import { WH } from './namespace.js';
     controls.enableDamping = true;
     controls.dampingFactor = 0.065;
     controls.maxPolarAngle = Math.PI * 0.487;
-    controls.minDistance = 14;
+    controls.minDistance = 10;
     controls.maxDistance = 760;
     controls.screenSpacePanning = false;
     controls.target.set(0, 4, 2);
     controls.enabled = false;
     controls.addEventListener('start', function () { flight = null; });
 
-    scene.add(new T.AmbientLight(0xbcd4e6, 0.20));
-    scene.add(new T.HemisphereLight(0xbdd9ef, 0x5a6258, 0.48));
-    // 东侧弱补光：让背光面的设备与货架不至于死黑，层次更细腻
-    var fill = new T.DirectionalLight(0xbcdcf2, 0.32);
-    fill.position.set(120, 60, -90);
-    scene.add(fill);
-    sunLight = new T.DirectionalLight(0xfff2dc, 1.45);
-    sunLight.position.set(-95, 140, 88);
+    ambientLight = new T.AmbientLight(0xb9d1e4, 0.22);
+    scene.add(ambientLight);
+    hemiLight = new T.HemisphereLight(0xc2ddf2, 0x4b544c, 0.56);
+    scene.add(hemiLight);
+    fillLight = new T.DirectionalLight(0xb8d7ef, 0.34);
+    fillLight.position.set(120, 60, -90);
+    scene.add(fillLight);
+
+    sunLight = new T.DirectionalLight(0xfff3de, 1.55);
+    sunLight.position.set(-110, 155, 95);
     sunLight.castShadow = true;
-    sunLight.shadow.mapSize.set(3072, 3072);
+    sunLight.shadow.mapSize.set(isSoftwareGL ? 512 : 3072, isSoftwareGL ? 512 : 3072);
     var sc = sunLight.shadow.camera;
     sc.left = -195; sc.right = 195; sc.top = 195; sc.bottom = -195;
     sc.near = 1; sc.far = 720;
@@ -171,10 +192,13 @@ import { WH } from './namespace.js';
     scene.add(sunLight);
     scene.add(sunLight.target);
 
+    if (W.LIGHT && W.LIGHT.init) {
+      W.LIGHT.init(renderer, scene, sunLight, hemiLight, ambientLight, fillLight, isSoftwareGL);
+    }
+
     clock = new T.Clock();
   }
 
-  /* ---------------- 第一人称控制 ---------------- */
   function applyRotation() {
     camera.rotation.order = 'YXZ';
     W.CAMERA = camera;
@@ -188,13 +212,11 @@ import { WH } from './namespace.js';
     var k = fp.keys;
     var f = (k.w ? 1 : 0) - (k.s ? 1 : 0);
     var r = (k.d ? 1 : 0) - (k.a ? 1 : 0);
-    // Shift 专用于下落（也可 Q/C）；Ctrl 才是加速
     var v = ((k.e || k[' ']) ? 1 : 0) - ((k.q || k.c || k.shift) ? 1 : 0);
     if (f || r || v) {
       var inv = 1 / Math.sqrt(f * f + r * r + v * v);
       var sp = fp.speed * (k.control ? fp.boost : 1) * dt * inv;
       var sy = Math.sin(fp.yaw), cy = Math.cos(fp.yaw);
-      // 前向 (-sinY, 0, -cosY)，右向 (cosY, 0, -sinY)
       camera.position.x += (-sy * f + cy * r) * sp;
       camera.position.z += (-cy * f - sy * r) * sp;
       camera.position.y += v * sp;
@@ -231,14 +253,12 @@ import { WH } from './namespace.js';
       $('btnOrbit').setAttribute('aria-pressed', 'false');
       flight = null;
     }
-    // 第一人称用略广的视野增强临场感，上帝视角收窄以减少透视畸变
     camera.fov = mode === 'fp' ? 65 : 45;
     camera.updateProjectionMatrix();
     updateViewButtons();
     updateControlHint();
   }
 
-  /* ---------------- 图层 ---------------- */
   function applyLayers() {
     var L = S.layers;
     if (S.roofGroup) S.roofGroup.visible = L.roof;
@@ -251,12 +271,16 @@ import { WH } from './namespace.js';
     if (S.sensorGroup) S.sensorGroup.visible = L.sensors;
     if (S.flowGroup) S.flowGroup.visible = L.flow;
     if (S.trafficGroup) S.trafficGroup.visible = L.traffic;
+    if (S.heatmapGroup) S.heatmapGroup.visible = !!L.heatmap;
     hotEls.forEach(function (e) { e.classList.toggle('hidden', !L.labels || e.dataset.projHidden === '1'); });
-    if (renderer) renderer.shadowMap.needsUpdate = true;   // 屋顶/外墙变化需重算一次静态阴影
+    if (renderer) renderer.shadowMap.needsUpdate = true;
   }
 
-  /* ---------------- 机位与传送 ---------------- */
   function selectView(v, instant) {
+    if (typeof v === 'string') {
+      v = VIEWS.find(function (x) { return x.id === v; }) || VIEW_ALIASES[v];
+    }
+    if (!v) return;
     document.querySelectorAll('.view-btn').forEach(function (b) {
       var on = b.dataset.id === v.id;
       b.classList.toggle('active', on);
@@ -280,10 +304,38 @@ import { WH } from './namespace.js';
       if (instant || reduceMotion) {
         camera.position.copy(to); controls.target.copy(toT); controls.update(); flight = null;
       } else {
-        flight = { from: camera.position.clone(), to: to,
+        flight = {
+          from: camera.position.clone(), to: to,
           fromT: controls.target.clone(), toT: toT,
-          start: performance.now(), dur: 1500 };
+          start: performance.now(), dur: 1200
+        };
       }
+    }
+  }
+
+  /* 精确飞向并聚焦任意 3D 目标点 */
+  function focusPoint(x, y, z) {
+    if (S.layers.roof) {
+      S.layers.roof = false;
+      S.layers.shell = false;
+      syncLayerButtons();
+      applyLayers();
+    }
+    if (mode === 'god') {
+      var to = new T.Vector3(x + 14, Math.max(y + 11, 12), z + 16);
+      var toT = new T.Vector3(x, y, z);
+      flight = {
+        from: camera.position.clone(), to: to,
+        fromT: controls.target.clone(), toT: toT,
+        start: performance.now(), dur: 950
+      };
+    } else {
+      var ex = x + 4.5, ey = Math.max(y + 1.0, 2.2), ez = z + 4.5;
+      camera.position.set(ex, ey, ez);
+      var dx = x - ex, dy = y - ey, dz = z - ez;
+      fp.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+      fp.yaw = Math.atan2(-dx, -dz);
+      applyRotation();
     }
   }
 
@@ -319,6 +371,7 @@ import { WH } from './namespace.js';
         if (l.id === 'roof' || l.id === 'shell') {
           document.querySelectorAll('.view-btn').forEach(function (x) { x.classList.remove('active'); });
         }
+        if (l.id === 'heatmap' && S.layers.heatmap && W.refreshHeatmap) W.refreshHeatmap();
         syncLayerButtons(); applyLayers();
       });
       box.appendChild(b);
@@ -337,7 +390,6 @@ import { WH } from './namespace.js';
       : '左键旋转 · 右键平移 · 滚轮缩放 · 点击热点标签查看详情';
   }
 
-  /* ---------------- 热点标签 ---------------- */
   function buildHotspots() {
     var box = $('hotspots');
     HOTSPOTS.forEach(function (h) {
@@ -362,7 +414,7 @@ import { WH } from './namespace.js';
     $('infocard').hidden = false;
   }
   function projectHotspots() {
-    if (!HOTSPOTS[0].pos3) return;      // 分步构建期间跳过，避免首帧空引用
+    if (!HOTSPOTS[0].pos3) return;
     var w = window.innerWidth, h = window.innerHeight, placed = [];
     HOTSPOTS.slice().sort(function (a, b) { return a.p - b.p; }).forEach(function (hs) {
       var v = hs.pos3.clone().project(camera);
@@ -370,7 +422,7 @@ import { WH } from './namespace.js';
       var x = (v.x * 0.5 + 0.5) * w, y = (-v.y * 0.5 + 0.5) * h;
       var visible = S.layers.labels && v.z > -1 && v.z < 1 &&
         Math.abs(v.x) < 1.02 && Math.abs(v.y) < 1.02 && d < (hs.p === 1 ? 380 : 125) &&
-        x > 12 && x < w - 205 && y > 56 && y < h - 70;   // 标签不越过屏幕边缘
+        x > 12 && x < w - 205 && y > 56 && y < h - 70;
       if (visible) {
         var clash = placed.some(function (p) { return Math.abs(p.x - x) < 148 && Math.abs(p.y - y) < 26; });
         if (clash) visible = false; else placed.push({ x: x, y: y });
@@ -381,14 +433,14 @@ import { WH } from './namespace.js';
     });
   }
 
-  /* ---------------- HUD 数据 ---------------- */
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
   function tickClock() {
     var d = new Date();
-    $('clock').textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+    var el = $('clock');
+    if (el) el.textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
   }
   function drawSpark(shift) {
-    if (S.hasRealSpark) return;                            // 已有真实曲线时不再覆盖
+    if (S.hasRealSpark) return;
     var a = [], b = [];
     for (var i = 0; i <= 28; i++) {
       var t = (i + shift) * 0.34;
@@ -400,40 +452,41 @@ import { WH } from './namespace.js';
         return (i ? 'L' : 'M') + (i / 28 * 252).toFixed(1) + ' ' + (72 - v).toFixed(1);
       }).join(' ');
     }
-    $('sparkLine').setAttribute('d', dPath(a));
-    $('sparkLine2').setAttribute('d', dPath(b));
-    $('sparkFill').setAttribute('d', dPath(a) + ' L252 72 L0 72 Z');
+    if ($('sparkLine')) $('sparkLine').setAttribute('d', dPath(a));
+    if ($('sparkLine2')) $('sparkLine2').setAttribute('d', dPath(b));
+    if ($('sparkFill')) $('sparkFill').setAttribute('d', dPath(a) + ' L252 72 L0 72 Z');
   }
+
   var evIndex = 0;
   function pushEvent(tag, text, cls) {
     if (tag === undefined) {
-      if (S.dataMode === 'live' || S.hasRealData) return;  // 真实数据到达后不再注入模拟事件
+      if (S.dataMode === 'live' || S.hasRealData) return;
       var e = EVENTS[evIndex % EVENTS.length]; evIndex++;
       tag = e.tag; text = e.text; cls = e.cls;
     }
+    var box = $('events');
+    if (!box) return;
     var d = new Date();
     var li = document.createElement('li');
     li.className = cls || '';
     li.innerHTML = '<time>' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) +
       '</time><span><span class="ev-tag">[' + tag + ']</span>' + text + '</span>';
-    var box = $('events');
     box.insertBefore(li, box.firstChild);
     while (box.children.length > 5) box.removeChild(box.lastChild);
   }
   function updateTelemetry() {
-    if (S.dataMode === 'live' || S.hasRealData) return;    // 真实数据接管后停止模拟写值
-    $('kpiOnline').textContent = 303 + (Math.random() > 0.18 ? 1 : 0);
-    $('kpiJobs').textContent = (1284 + Math.floor((Date.now() / 1000 / 7) % 90)).toLocaleString('en-US');
-    $('envA').textContent = (22.1 + Math.random() * 0.7).toFixed(1) + ' ℃';
-    $('envB').textContent = (3.9 + Math.random() * 0.6).toFixed(1) + ' ℃';
-    $('envH').textContent = (52 + Math.floor(Math.random() * 6)) + ' %';
-    $('envP').textContent = (24 + Math.floor(Math.random() * 12)) + ' μg/m³';
+    if (S.dataMode === 'live' || S.hasRealData) return;
+    if ($('kpiOnline')) $('kpiOnline').textContent = 303 + (Math.random() > 0.18 ? 1 : 0);
+    if ($('kpiJobs')) $('kpiJobs').textContent = (1284 + Math.floor((Date.now() / 1000 / 7) % 90)).toLocaleString('en-US');
+    if ($('envA')) $('envA').textContent = (22.1 + Math.random() * 0.7).toFixed(1) + ' ℃';
+    if ($('envB')) $('envB').textContent = (3.9 + Math.random() * 0.6).toFixed(1) + ' ℃';
+    if ($('envH')) $('envH').textContent = (52 + Math.floor(Math.random() * 6)) + ' %';
+    if ($('envP')) $('envP').textContent = (24 + Math.floor(Math.random() * 12)) + ' μg/m³';
+    if (W.refreshDynamicScreens) W.refreshDynamicScreens();
   }
 
-  /* ---------------- 数据源模式 / 真实曲线 ---------------- */
-  function setDataMode(mode) {
-    S.dataMode = (mode === 'live' || mode === 'mixed') ? mode : 'demo';
-    /* 切回演示/混合时允许模拟重新接管，等下一帧真实数据再停 */
+  function setDataMode(m) {
+    S.dataMode = (m === 'live' || m === 'mixed') ? m : 'demo';
     S.hasRealSpark = false;
     S.hasRealData = false;
     document.body.dataset.dataMode = S.dataMode;
@@ -442,7 +495,6 @@ import { WH } from './namespace.js';
       : '演示模式：使用内置模拟数据');
   }
 
-  /* points: [{value}] 或 [number]，由前端从历史库取回 */
   function setSparkSeries(points) {
     if (!points || points.length < 2) return;
     var vals = [];
@@ -454,10 +506,10 @@ import { WH } from './namespace.js';
     S.hasRealSpark = true;
     var min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
     if (max - min < 1e-6) max = min + 1;
-    var pad = 6, W2 = 252, H2 = 72;
+    var padY = 6, W2 = 252, H2 = 72;
     var d = vals.map(function (v, i) {
       var x = i / (vals.length - 1) * W2;
-      var y = H2 - pad - (v - min) / (max - min) * (H2 - pad * 2);
+      var y = H2 - padY - (v - min) / (max - min) * (H2 - padY * 2);
       return (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
     }).join(' ');
     var line = $('sparkLine'), fill = $('sparkFill'), line2 = $('sparkLine2');
@@ -468,20 +520,15 @@ import { WH } from './namespace.js';
 
   function toast(msg) {
     var el = $('toast');
+    if (!el) return;
     el.textContent = msg; el.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2600);
   }
 
-  /* ---------------- 截图 ---------------- */
   function requestShot() {
     toast('正在生成截图…');
-    // 主动渲染一帧并立即同步捕获：不依赖 rAF，后台标签页 / 低帧率环境下同样可靠
     renderer.render(scene, camera);
-    captureShot();
-  }
-  function captureShot() {
-    // 纯净画面：只导出 WebGL 帧，不加任何水印 / HUD 叠加
     var src = renderer.domElement;
     var c = document.createElement('canvas');
     c.width = src.width; c.height = src.height;
@@ -492,7 +539,7 @@ import { WH } from './namespace.js';
     try {
       var a = document.createElement('a');
       a.href = c.toDataURL('image/png');
-      a.download = '智慧仓储中心_' + stamp + '.png';
+      a.download = '智慧数字工厂_' + stamp + '.png';
       document.body.appendChild(a); a.click(); a.remove();
       toast('截图已保存（无水印）');
     } catch (err) {
@@ -500,14 +547,13 @@ import { WH } from './namespace.js';
     }
   }
 
-  /* ---------------- 全屏沉浸 ---------------- */
   function toggleFullscreen() {
     var el = document.documentElement;
     if (!document.fullscreenElement) {
       var req = el.requestFullscreen || el.webkitRequestFullscreen;
       if (req) req.call(el);
       if (mode === 'fp' && canvas.requestPointerLock) {
-        try { canvas.requestPointerLock(); } catch (e) { /* 浏览器可能拒绝，拖拽转头仍可用 */ }
+        try { canvas.requestPointerLock(); } catch (e) {}
       }
     } else {
       var exit = document.exitFullscreen || document.webkitExitFullscreen;
@@ -546,18 +592,17 @@ import { WH } from './namespace.js';
     }
   }
 
-  /* ---------------- 画质档位 ---------------- */
   var QUALITY = {
     high:     { pr: 1.75, shadow: 3072, label: '高' },
     balanced: { pr: 1.30, shadow: 2048, label: '均衡' },
-    eco:      { pr: 1.00, shadow: 1024, label: '省电' }
+    eco:      { pr: 1.00, shadow: 512, label: '省电' }
   };
   var quality = 'high';
   function applyQuality(q, silent) {
     if (!QUALITY[q]) return;
     quality = q;
     var cfg = QUALITY[q];
-    basePR = Math.min(window.devicePixelRatio || 1, cfg.pr);
+    basePR = (isSoftwareGL && q === 'eco') ? 0.65 : Math.min(window.devicePixelRatio || 1, cfg.pr);
     renderer.setPixelRatio(basePR);
     sunLight.shadow.mapSize.set(cfg.shadow, cfg.shadow);
     if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
@@ -570,14 +615,18 @@ import { WH } from './namespace.js';
     });
     if (!silent) toast('画质已切换：' + cfg.label + ' · ' + cfg.shadow + '² 阴影 / ' + basePR.toFixed(2) + '× 像素');
   }
+
   function bindAccessEvents() {
     W.bus.on('access:scan', function (p) {
       pushEvent('RFID', '读取 125K 工牌 ' + p.name + ' · 平台鉴权中', '');
     });
     W.bus.on('access:granted', function (p) {
       pushEvent('ACC', p.name + ' 刷卡通行 · 自动门开启 / 闸机放行 / 考勤登记', 'ok');
-      var n = parseInt(($('kpiJobs').textContent || '0').replace(/,/g, ''), 10) || 0;
-      $('kpiJobs').textContent = (n + 1).toLocaleString('en-US');
+      var kpiJobs = $('kpiJobs');
+      if (kpiJobs) {
+        var n = parseInt((kpiJobs.textContent || '0').replace(/,/g, ''), 10) || 0;
+        kpiJobs.textContent = (n + 1).toLocaleString('en-US');
+      }
       toast('门禁联动：' + p.name + ' 已通行');
     });
     W.bus.on('access:closed', function () {
@@ -585,20 +634,22 @@ import { WH } from './namespace.js';
     });
   }
 
-  /* ---------------- 面板折叠：每个控制面板可单独隐藏 / 展开 ---------------- */
+  /* Vue 安全折叠：若模板内已显式提供 .pbody，不再移动 DOM 节点以免破坏 Vue VDOM patch */
   function initPanelToggles() {
     var blocks = document.querySelectorAll('.pblock');
     Array.prototype.forEach.call(blocks, function (block, i) {
       var h2 = block.querySelector('h2');
-      if (!h2) return;
-      var nodes = [];
-      for (var n = h2.nextSibling; n; n = n.nextSibling) nodes.push(n);
-      if (!nodes.length) return;
-      // 把标题以外的内容收进 .pbody，便于整块隐藏
-      var body = document.createElement('div');
-      body.className = 'pbody';
-      nodes.forEach(function (node) { body.appendChild(node); });
-      block.appendChild(body);
+      if (!h2 || h2.querySelector('.p-toggle')) return;
+      var existingBody = block.querySelector(':scope > .pbody');
+      if (!existingBody) {
+        var nodes = [];
+        for (var n = h2.nextSibling; n; n = n.nextSibling) nodes.push(n);
+        if (!nodes.length) return;
+        var body = document.createElement('div');
+        body.className = 'pbody';
+        nodes.forEach(function (node) { body.appendChild(node); });
+        block.appendChild(body);
+      }
 
       var btn = document.createElement('button');
       btn.type = 'button';
@@ -618,7 +669,6 @@ import { WH } from './namespace.js';
         e.stopPropagation();
         setCollapsed(!block.classList.contains('collapsed'));
       });
-      // 双击标题同样可以折叠，收起状态下点击标题展开
       h2.addEventListener('dblclick', function () {
         setCollapsed(!block.classList.contains('collapsed'));
       });
@@ -635,7 +685,6 @@ import { WH } from './namespace.js';
     });
   }
 
-  /* ---------------- 交互绑定 ---------------- */
   var MOVE_KEYS = { w: 1, a: 1, s: 1, d: 1, q: 1, e: 1, c: 1, ' ': 1, shift: 1, control: 1 };
   function bindUI() {
     $('modeFp').addEventListener('click', function () { setMode('fp'); });
@@ -662,7 +711,6 @@ import { WH } from './namespace.js';
       b.addEventListener('click', function () { applyQuality(b.dataset.q); });
     });
 
-    // 鼠标转头：拖拽 或 指针锁定
     canvas.addEventListener('mousedown', function (e) {
       if (mode !== 'fp' || e.button !== 0 || fp.locked) return;
       fp.dragging = true; fp.lastX = e.clientX; fp.lastY = e.clientY;
@@ -681,7 +729,6 @@ import { WH } from './namespace.js';
       $('btnLock').textContent = fp.locked ? '释放鼠标' : '锁定鼠标';
       $('btnLock').setAttribute('aria-pressed', fp.locked ? 'true' : 'false');
     });
-    // 第一人称滚轮调速；上帝视角交给 OrbitControls
     canvas.addEventListener('wheel', function (e) {
       if (mode !== 'fp') return;
       e.preventDefault();
@@ -689,7 +736,6 @@ import { WH } from './namespace.js';
       updateControlHint();
     }, { passive: false });
 
-    // 触摸方向键
     document.querySelectorAll('.dpad button').forEach(function (b) {
       var k = b.dataset.k;
       b.addEventListener('pointerdown', function (e) {
@@ -701,7 +747,7 @@ import { WH } from './namespace.js';
     });
 
     document.addEventListener('keydown', function (e) {
-      if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+      if (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
       var k = e.key.toLowerCase();
       if (MOVE_KEYS[k]) {
         fp.keys[k] = true;
@@ -738,15 +784,19 @@ import { WH } from './namespace.js';
     renderer.setSize(window.innerWidth, window.innerHeight, false);
   }
 
-  /* ---------------- 主循环 ---------------- */
-  var fpsMark = 0;
+  var fpsMark = 0, animStarted = false;
+  function scheduleNextFrame() {
+    if (isSoftwareGL) {
+      setTimeout(function () { requestAnimationFrame(animate); }, 120);
+    } else {
+      requestAnimationFrame(animate);
+    }
+  }
   function animate() {
-    requestAnimationFrame(animate);
     var dt = Math.min(clock.getDelta(), 0.06);
     var now = performance.now();
     if (!fpsMark) fpsMark = now;
 
-    // 机位飞行用真实时间戳驱动，低帧率或后台标签页下也能准确落位
     if (mode === 'fp') {
       updateFP(dt);
     } else {
@@ -775,9 +825,8 @@ import { WH } from './namespace.js';
     var elapsed = now - fpsMark;
     if (elapsed > 1000) {
       var fps = frameCount * 1000 / elapsed;
-      $('fps').textContent = Math.round(fps) + ' FPS';
-      $('draw').textContent = renderer.info.render.calls + ' DRAW';
-      // 连续 3 个「有效样本且低帧」才降档：后台标签页 / 首帧 / 虚拟时钟不会误触发
+      if ($('fps')) $('fps').textContent = Math.round(fps) + ' FPS';
+      if ($('draw')) $('draw').textContent = renderer.info.render.calls + ' DRAW';
       if (frameCount >= 30 && fps < 26) lowSamples++;
       else lowSamples = 0;
       if (lowSamples >= 3 && quality !== 'eco') {
@@ -787,9 +836,9 @@ import { WH } from './namespace.js';
       }
       frameCount = 0; fpsMark = now;
     }
+    scheduleNextFrame();
   }
 
-  /* ---------------- 分步构建 ---------------- */
   function boot() {
     try { initRenderer(); }
     catch (err) {
@@ -805,12 +854,12 @@ import { WH } from './namespace.js';
 
     var steps = [
       ['正在搭建厂区道路与厂房外壳…', function () { W.buildEnvironment(scene); }],
-      ['正在布置货架、货物与库内分区…', function () { W.buildInterior(scene); }],
+      ['正在布置货架、产线与库内分区…', function () { W.buildInterior(scene); }],
       ['正在部署货运车辆与作业人员…', function () { W.buildEntities(scene); }],
       ['正在接入感知节点与数据链路…', function () {
         buildHotspots();
         applyLayers();
-        renderer.shadowMap.needsUpdate = true;   // 场景齐备后烘一次静态阴影
+        renderer.shadowMap.needsUpdate = true;
         drawSpark(0);
         for (var i = 0; i < 5; i++) pushEvent();
         updateTelemetry(); tickClock();
@@ -827,7 +876,7 @@ import { WH } from './namespace.js';
       }],
       ['正在载入自定义部署…', function () {
         W.INSTALL.init(scene);
-        pushEvent('DC', '机房数据大屏上线 · 自定义设备安装已启用', 'ok');
+        pushEvent('DC', '机房数据大屏上线 · 自定义设备安装与联动就绪', 'ok');
       }]
     ];
     var idx = 0;
@@ -835,7 +884,6 @@ import { WH } from './namespace.js';
       if (idx >= steps.length) { finish(); return; }
       var s = steps[idx++];
       $('loadingStep').textContent = s[0];
-      // 定时器而非双 rAF：虚拟时间 / 后台标签页下同样能推进构建
       setTimeout(function () {
         try { s[1](); } catch (err) {
           console.error('场景构建失败：', err);
@@ -843,30 +891,23 @@ import { WH } from './namespace.js';
           return;
         }
         next();
-      }, 30);
+      }, 20);
     }
     function finish() {
       $('loadingStep').textContent = '场景就绪 · 正在校准视角';
       setTimeout(function () {
-        applyQuality('high', true);      // 默认高画质：1.75× 像素 / 3072² 阴影
-        renderer.render(scene, camera);
-        $('loading').classList.add('done');
-        // 4 组错峰点亮：离散状态切换，不依赖 CSS 动画时钟
-        document.querySelectorAll('.reveal').forEach(function (el, i) {
-          setTimeout(function () { el.classList.add('in'); }, 60 + i * 80);
-        });
-        // 兜底：1.2s 后强制收敛到最终态
-        setTimeout(function () {
-          $('loading').style.display = 'none';
-          document.querySelectorAll('.reveal').forEach(function (el) { el.style.opacity = '1'; });
-        }, 1200);
-
         var q = new URLSearchParams(location.search);
+        var reqQ = q.get('quality');
+        var initQuality = (reqQ && QUALITY[reqQ]) ? reqQ : (isSoftwareGL ? 'eco' : 'high');
+        applyQuality(initQuality, true);
+
         var startView = VIEWS.filter(function (v) { return v.id === q.get('view'); })[0] || VIEWS[0];
         setMode(q.get('mode') === 'god' ? 'god' : 'fp', true);
         selectView(startView, true);
 
-        /* 调试机位：?eye=x,y,z&at=x,y,z —— 便于近距离检查设备细节，不影响正常交互 */
+        var lightParam = q.get('light');
+        if (W.LIGHT) W.LIGHT.setPreset(lightParam || 'day');
+
         if (q.get('eye')) {
           var ev = q.get('eye').split(',').map(Number);
           var av = (q.get('at') || '').split(',').map(Number);
@@ -885,6 +926,16 @@ import { WH } from './namespace.js';
           }
         }
 
+        renderer.render(scene, camera);
+        $('loading').classList.add('done');
+        document.querySelectorAll('.reveal').forEach(function (el, i) {
+          setTimeout(function () { el.classList.add('in'); }, 40 + i * 60);
+        });
+        setTimeout(function () {
+          $('loading').style.display = 'none';
+          document.querySelectorAll('.reveal').forEach(function (el) { el.style.opacity = '1'; });
+        }, 650);
+
         if (reduceMotion) {
           S.paused = true;
           $('btnPause').setAttribute('aria-pressed', 'true');
@@ -894,15 +945,20 @@ import { WH } from './namespace.js';
         setInterval(tickClock, 1000);
         setInterval(function () { pushEvent(); updateTelemetry(); }, 3400);
         setInterval(function () { drawSpark(Math.floor(Date.now() / 3400) % 28); }, 4200);
-      }, 260);
+
+        if (!animStarted) {
+          animStarted = true;
+          animate();
+        }
+      }, 120);
     }
-    animate();
     next();
   }
 
-  /* ---------------- 对外 API（Vue 壳层 / 演示模式 / 数据联动调用） ---------------- */
   W.VIEWS = VIEWS;
+  W.VIEW_ALIASES = VIEW_ALIASES;
   W.selectView = selectView;
+  W.focusPoint = focusPoint;
   W.setMode = setMode;
   W.toast = toast;
   W.applyQuality = applyQuality;

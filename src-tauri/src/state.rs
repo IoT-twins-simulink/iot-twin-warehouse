@@ -47,8 +47,11 @@ pub struct IotStatus {
 }
 
 #[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AlertEntry {
     pub id: u64,
+    #[serde(default)]
+    pub rule_id: String,
     pub ts: String,
     pub level: String,
     pub device: String,
@@ -56,6 +59,10 @@ pub struct AlertEntry {
     pub metric: String,
     pub value: Option<f64>,
     pub message: String,
+    #[serde(default)]
+    pub action: String,
+    #[serde(default)]
+    pub acked: bool,
 }
 
 #[derive(Default)]
@@ -123,6 +130,18 @@ impl AppState {
         if let Ok(mut q) = self.alerts.lock() {
             q.clear();
         }
+    }
+
+    pub fn ack_alert(&self, id: u64) -> bool {
+        if let Ok(mut q) = self.alerts.lock() {
+            for item in q.iter_mut() {
+                if item.id == id {
+                    item.acked = true;
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     pub fn push_alert(&self, mut alert: AlertEntry) -> AlertEntry {

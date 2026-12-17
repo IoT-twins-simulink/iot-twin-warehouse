@@ -1,9 +1,9 @@
 {
   "name": "iot-twin-warehouse",
   "private": true,
-  "version": "4.1.0",
+  "version": "6.0.0",
   "type": "module",
-  "description": "智慧仓储中心 3D 数字孪生 — Vite + Vue 3 + three.js + Tauri 2（WebSocket / 本地串口数据接入）",
+  "description": "智慧数字工厂 3D 数字孪生 — Vite + Vue 3 + three.js + Tauri 2（WebSocket / TCP / 本地串口全链路联动）",
   "scripts": {
     "dev": "vite --port 1420 --strictPort",
     "build": "vite build",

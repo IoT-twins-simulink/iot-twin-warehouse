@@ -1,88 +1,111 @@
 <script setup>
-import { onBeforeUnmount, onErrorCaptured, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onErrorCaptured, onMounted, ref } from 'vue';
 import TopBar from './components/TopBar.vue';
 import LeftPanel from './components/LeftPanel.vue';
 import RightPanel from './components/RightPanel.vue';
 import BottomBar from './components/BottomBar.vue';
 import Overlays from './components/Overlays.vue';
-import DataConsole from './components/DataConsole.vue';
-import InspectionScreen from './components/InspectionScreen.vue';
 import AlarmBanner from './components/AlarmBanner.vue';
 import DemoOverlay from './components/DemoOverlay.vue';
+import DataConsole from './components/DataConsole.vue';
+import InspectionScreen from './components/InspectionScreen.vue';
+import RulesDrawer from './components/RulesDrawer.vue';
+import DeviceInspector from './components/DeviceInspector.vue';
 import { useIot } from './iot/useIot.js';
 import { useDemo } from './demo/useDemo.js';
 
 const iot = useIot();
-/* 解构为顶层 ref，模板才会自动解包（直接传 demo.xxx 会把 ref 对象传进子组件） */
 const {
   active: demoActive,
   index: demoIndex,
+  total: demoTotal,
   current: demoCurrent,
   progress: demoProgress,
-  total: demoTotal,
   start: startDemo,
   stop: stopDemo,
-  next: demoNext,
-  prev: demoPrev
+  next: nextDemo,
+  prev: prevDemo
 } = useDemo(iot);
+
 const consoleOpen = ref(true);
 const inspectOpen = ref(false);
+const rulesOpen = ref(false);
 const fatalError = ref('');
 
-function toggleConsole(force) {
-  consoleOpen.value = force === undefined ? !consoleOpen.value : !!force;
+const unackedCount = computed(() => (iot.alerts || []).filter((a) => !a.acked).length);
+
+function toggleConsole(open) {
+  consoleOpen.value = open === undefined ? !consoleOpen.value : !!open;
 }
 
-/* 快捷键：I 数据控制台 / O 检测大屏（输入控件聚焦时不响应，与原 bridge.js 一致） */
+function closeInspector() {
+  if (iot.actions && typeof iot.actions.clearSelectedDevice === 'function') {
+    iot.actions.clearSelectedDevice();
+  } else {
+    iot.selectedDevice = null;
+  }
+  if (typeof window !== 'undefined' && window.WH && window.WH.INSTALL && window.WH.INSTALL.selectDevice) {
+    window.WH.INSTALL.selectDevice(null);
+  }
+}
+
+/* 快捷键：I 数据控制台 / O 检测大屏 / B 联动规则与告警处置 */
 function onKey(e) {
   const tag = ((e.target && e.target.tagName) || '').toLowerCase();
   if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
   if (e.key === 'i' || e.key === 'I') toggleConsole();
   if (e.key === 'o' || e.key === 'O') inspectOpen.value = !inspectOpen.value;
+  if (e.key === 'b' || e.key === 'B') rulesOpen.value = !rulesOpen.value;
 }
 
-/* Vue 层异常兜底：不让白屏，直接把错误显示出来 */
+/* 全局错误边界：防止运行时异常导致整个应用白屏 */
 onErrorCaptured((err) => {
   fatalError.value = err && err.message ? err.message : String(err);
-  console.error('Vue 组件异常', err);
   return false;
 });
 
-/* HUD DOM 提交后再动态加载场景引擎：各模块初始化时按 id 查询面板节点。
- * 全局标志防重入（热更新 / 重复挂载不双绑定 WebGL 与事件） */
 onMounted(() => {
   if (!window.__WH_ENGINE_BOOTED__) {
     window.__WH_ENGINE_BOOTED__ = true;
-    import('./engine/start.js').catch((err) => {
-      console.error('场景引擎启动失败', err);
-      fatalError.value = '引擎启动失败：' + (err && err.message ? err.message : err);
-      const el = document.getElementById('loadingStep');
-      if (el) {
-        el.textContent = '引擎错误：' + (err && err.message ? err.message : err);
-        el.style.color = '#ff9a3c';
-      }
-    });
+    import('./engine/start.js')
+      .then(() => {
+        if (iot.actions && typeof iot.actions.attachEngine === 'function') {
+          iot.actions.attachEngine();
+        }
+      })
+      .catch((err) => {
+        fatalError.value = err && err.message ? err.message : String(err);
+      });
+  } else if (iot.actions && typeof iot.actions.attachEngine === 'function') {
+    iot.actions.attachEngine();
   }
   document.addEventListener('keydown', onKey);
 });
 
-onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onKey);
+});
 </script>
 
 <template>
-  <canvas id="scene" aria-label="智慧仓储中心三维场景"></canvas>
+  <canvas id="scene"></canvas>
 
   <TopBar
     :console-open="consoleOpen"
     :demo-active="demoActive"
     :inspect-open="inspectOpen"
+    :rules-open="rulesOpen"
+    :unacked-count="unackedCount"
+    :light-preset="iot.lightPreset || 'day'"
     @toggle="toggleConsole()"
     @demo="startDemo()"
     @reset="iot.actions.resetAll()"
     @inspect="inspectOpen = !inspectOpen"
+    @rules="rulesOpen = !rulesOpen"
+    @light="iot.actions.setLightPreset($event)"
   />
   <LeftPanel />
-  <RightPanel />
+  <RightPanel :iot="iot" @open-rules="rulesOpen = true" />
   <Overlays />
   <BottomBar />
 
@@ -93,17 +116,18 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
     :index="demoIndex"
     :total="demoTotal"
     :progress="demoProgress"
-    @stop="stopDemo()"
-    @prev="demoPrev()"
-    @next="demoNext()"
+    @prev="prevDemo"
+    @next="nextDemo"
+    @stop="stopDemo"
   />
-
+  <DeviceInspector :device="iot.selectedDevice" :iot="iot" @close="closeInspector" />
   <DataConsole :visible="consoleOpen" :iot="iot" @close="toggleConsole(false)" />
-  <InspectionScreen v-if="inspectOpen" @close="inspectOpen = false" />
+  <RulesDrawer :visible="rulesOpen" :iot="iot" @close="rulesOpen = false" />
+  <InspectionScreen v-if="inspectOpen" :iot="iot" @close="inspectOpen = false" />
 
   <div v-if="fatalError" class="error-overlay" role="alert">
     <div class="error-card">
-      <h3>运行异常</h3>
+      <h3>界面遇到异常</h3>
       <p>{{ fatalError }}</p>
       <button type="button" @click="fatalError = ''">关闭提示</button>
     </div>

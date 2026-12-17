@@ -2,12 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { canonicalMetric, explicitLevel, metricValue, parseTelemetry } from './protocol';
 
 describe('canonicalMetric', () => {
-  it('归一化常见别名', () => {
+  it('归一化常见温湿度与环境别名', () => {
     expect(canonicalMetric('temperature')).toBe('temp');
     expect(canonicalMetric('temp_b')).toBe('cold');
     expect(canonicalMetric('rh')).toBe('humidity');
     expect(canonicalMetric('pm2_5')).toBe('pm25');
     expect(canonicalMetric('CO2')).toBe('co2');
+  });
+
+  it('归一化 V6.0 安防/门禁/液位扩展别名', () => {
+    expect(canonicalMetric('smk')).toBe('smoke');
+    expect(canonicalMetric('fire')).toBe('flame');
+    expect(canonicalMetric('lpg')).toBe('gas');
+    expect(canonicalMetric('rfid_fail')).toBe('access_fail');
+    expect(canonicalMetric('evacuate')).toBe('emergency');
+    expect(canonicalMetric('liquid')).toBe('level');
   });
 
   it('未知字段返回 null', () => {
@@ -27,11 +36,12 @@ describe('parseTelemetry', () => {
   });
 
   it('别名归一化后仍可取值', () => {
-    const t = parseTelemetry('{"dev":"C-1","area":"C","temperature":5.2,"rh":61}');
+    const t = parseTelemetry('{"dev":"C-1","area":"C","temperature":5.2,"rh":61,"ch4":12}');
     expect(t?.device).toBe('C-1');
     expect(t?.zone).toBe('C');
     expect(metricValue(t, 'temp')).toBe(5.2);
     expect(metricValue(t, 'humidity')).toBe(61);
+    expect(metricValue(t, 'gas')).toBe(12);
   });
 
   it('非 JSON / 非对象返回 null', () => {

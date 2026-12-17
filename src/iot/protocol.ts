@@ -24,7 +24,12 @@ export const METRIC_ALIASES: Record<string, string[]> = {
   humidity: ['humidity', 'hum', 'rh'],
   pm25: ['pm25', 'pm2_5', 'pm'],
   co2: ['co2', 'CO2'],
-  level: ['level', 'liquid']
+  level: ['level', 'liquid'],
+  smoke: ['smoke', 'smk'],
+  flame: ['flame', 'fire'],
+  gas: ['gas', 'lpg', 'ch4'],
+  access_fail: ['access_fail', 'rfid_fail'],
+  emergency: ['emergency', 'evacuate']
 };
 
 /** 把原始字段名归一化为标准指标名；未收录的字段返回 null */
