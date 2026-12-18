@@ -24,7 +24,7 @@ import { inferZone } from '../iot/factoryMeta.js';
   var SNAP_FLOOR = 0.5, SNAP_WALL = 0.25;
   var COLLIDE_R = 0.55;
   var TRAY_Y = 0.15;
-  var COL_OK = 0x35c5f1, COL_OK_EDGE = 0x7fe3ff;
+  var COL_OK = 0xf1ac35, COL_OK_EDGE = 0xffd27f;
   var COL_BAD = 0xff6257, COL_BAD_EDGE = 0xff8f86;
   var COL_POWER = 0x8d3228, COL_SIGNAL = 0x2c789a;
 
@@ -287,7 +287,7 @@ import { inferZone } from '../iot/factoryMeta.js';
     g.scale.setScalar(0.65);
     var ringGeo = new T.RingGeometry(0.42, 0.5, 48);
     var ringMat = new T.MeshBasicMaterial({
-      color: 0x35c5f1, transparent: true, opacity: 0.85, side: T.DoubleSide, depthWrite: false
+      color: 0xf1ac35, transparent: true, opacity: 0.85, side: T.DoubleSide, depthWrite: false
     });
     var ring = new T.Mesh(ringGeo, ringMat);
     ring.rotation.x = -Math.PI / 2;
@@ -316,7 +316,7 @@ import { inferZone } from '../iot/factoryMeta.js';
     if (!selBox && scene) {
       selBox = new T.Mesh(
         new T.BoxGeometry(DEV_W + 0.14, DEV_H + 0.14, DEV_D + 0.14),
-        new T.MeshBasicMaterial({ color: 0x35c5f1, wireframe: true, transparent: true, opacity: 0.85 })
+        new T.MeshBasicMaterial({ color: 0xf1ac35, wireframe: true, transparent: true, opacity: 0.85 })
       );
       selBox.visible = false;
       scene.add(selBox);

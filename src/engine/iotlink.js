@@ -18,7 +18,7 @@ import { ZONES_BY_ID } from '../iot/factoryMeta.js';
     P0: 0xff3b30,
     P1: 0xff9a3c,
     P2: 0xffd24a,
-    live: 0x35c5f1
+    live: 0xf1ac35
   };
 
   var rings = [];
