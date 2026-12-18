@@ -81,12 +81,12 @@ const pStatus = computed(() => {
           <svg id="spark" viewBox="0 0 252 72" preserveAspectRatio="none" aria-label="环境趋势曲线">
             <defs>
               <linearGradient id="fillGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#f1ac35" stop-opacity=".34"></stop>
-                <stop offset="100%" stop-color="#f1ac35" stop-opacity="0"></stop>
+                <stop offset="0%" stop-color="#35c5f1" stop-opacity=".34"></stop>
+                <stop offset="100%" stop-color="#35c5f1" stop-opacity="0"></stop>
               </linearGradient>
             </defs>
             <path id="sparkFill" fill="url(#fillGrad)" d=""></path>
-            <path id="sparkLine" fill="none" stroke="#f1ac35" stroke-width="1.8" d=""></path>
+            <path id="sparkLine" fill="none" stroke="#35c5f1" stroke-width="1.8" d=""></path>
             <path id="sparkLine2" fill="none" stroke="#ff9a3c" stroke-width="1.4" stroke-dasharray="4 3" d="" opacity=".8"></path>
           </svg>
           <div v-if="hasRealHistory" class="chart-stats mono">

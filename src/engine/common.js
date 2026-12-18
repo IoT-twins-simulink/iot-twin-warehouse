@@ -131,7 +131,7 @@ import { WH } from './namespace.js';
     skin:        std(null, 0xd2a282, 0.82, 0.0),
     vest:        std(null, 0xdca822, 0.78, 0.04),
     helmet:      std(null, 0xeae6dc, 0.42, 0.08),
-    cyan:        emit(0xf1ac35, 1.35),
+    cyan:        emit(0x35c5f1, 1.35),
     cyanDim:     emit(0x1d7fa8, 0.7),
     amber:       emit(0xf5a028, 1.4),
     greenLed:    emit(0x3cd196, 1.45),

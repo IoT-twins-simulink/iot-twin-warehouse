@@ -15,8 +15,8 @@
   max-width: min(780px, 88vw);
   padding: 10px 14px;
   border-radius: 10px;
-  background: rgba(20,18,16, 0.94);
-  border: 1px solid rgba(241,172,53, 0.35);
+  background: rgba(7, 19, 29, 0.94);
+  border: 1px solid rgba(53, 197, 241, 0.35);
   box-shadow: 0 16px 44px rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(8px);
 }
@@ -30,8 +30,8 @@
   letter-spacing: 0.06em;
   padding: 4px 8px;
   border-radius: 5px;
-  color: #141210;
-  background: #f1ac35;
+  color: #08131c;
+  background: #35c5f1;
 }
 .alarm-banner.P0 .alarm-level { background: #ff3b30; color: #fff; }
 .alarm-banner.P1 .alarm-level { background: #ff9a3c; }
@@ -43,19 +43,19 @@
   align-items: baseline;
   gap: 4px;
   font-size: 13px;
-  color: #e3e0dc;
+  color: #cfe3f0;
 }
 .alarm-body b { color: #fff; }
-.alarm-body i { font-style: normal; color: #b1aba4; }
+.alarm-body i { font-style: normal; color: #8fb0c6; }
 .alarm-body em { font-style: normal; color: #ffd9b3; }
-.alarm-body small { color: #b1aba4; }
+.alarm-body small { color: #8fb0c6; }
 
 .alarm-banner button {
   flex: 0 0 auto;
   margin-left: 6px;
   background: none;
   border: 0;
-  color: #bab6b1;
+  color: #9fb6cc;
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
@@ -79,42 +79,42 @@
   margin-bottom: 8px;
   border-radius: 2px;
   overflow: hidden;
-  background: rgba(241,172,53, 0.16);
+  background: rgba(53, 197, 241, 0.16);
 }
 .demo-progress i {
   display: block;
   height: 100%;
-  background: #f1ac35;
+  background: #35c5f1;
   transition: width 0.3s ease;
 }
 .demo-caption {
   padding: 14px 18px;
   border-radius: 12px;
-  background: rgba(20,18,15, 0.93);
-  border: 1px solid rgba(241,172,53, 0.35);
+  background: rgba(6, 18, 29, 0.93);
+  border: 1px solid rgba(53, 197, 241, 0.35);
   box-shadow: 0 18px 52px rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(8px);
-  color: #f5ebdb;
+  color: #dbeaf5;
 }
 .demo-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
 .demo-step {
   font: 600 11px/1 'IBM Plex Mono', monospace;
   letter-spacing: 0.08em;
-  color: #f1ac35;
+  color: #35c5f1;
 }
 .demo-head b { font-size: 16px; color: #fff; }
-.demo-caption p { margin: 0; font-size: 13px; line-height: 1.7; color: #d1ccc8; }
+.demo-caption p { margin: 0; font-size: 13px; line-height: 1.7; color: #b9cfe0; }
 .demo-controls { display: flex; gap: 8px; margin-top: 10px; }
 .demo-controls button {
   padding: 5px 12px;
   border-radius: 6px;
-  border: 1px solid rgba(241,172,53, 0.35);
-  background: rgba(241,172,53, 0.12);
-  color: #f5d59f;
+  border: 1px solid rgba(53, 197, 241, 0.35);
+  background: rgba(53, 197, 241, 0.12);
+  color: #9fdcf5;
   font-size: 12px;
   cursor: pointer;
 }
-.demo-controls button:hover { background: rgba(241,172,53, 0.24); }
+.demo-controls button:hover { background: rgba(53, 197, 241, 0.24); }
 .demo-controls .stop {
   margin-left: auto;
   border-color: rgba(255, 98, 87, 0.5);
@@ -126,23 +126,23 @@
 
 /* ---------- 数据源模式 ---------- */
 .iot-mode-row { display: flex; align-items: center; gap: 10px; margin: 2px 0 4px; }
-.iot-mode-label { font-size: 11px; letter-spacing: 0.08em; color: #9d9892; }
-.mode-seg { display: flex; border: 1px solid rgba(241,172,53, 0.25); border-radius: 6px; overflow: hidden; }
+.iot-mode-label { font-size: 11px; letter-spacing: 0.08em; color: #7f9ab0; }
+.mode-seg { display: flex; border: 1px solid rgba(53, 197, 241, 0.25); border-radius: 6px; overflow: hidden; }
 .mode-seg button {
   padding: 4px 12px;
   border: 0;
   background: transparent;
-  color: #b1aba4;
+  color: #8fb0c6;
   font-size: 12px;
   cursor: pointer;
 }
-.mode-seg button.on { background: rgba(241,172,53, 0.22); color: #fff1d9; }
+.mode-seg button.on { background: rgba(53, 197, 241, 0.22); color: #d9f3ff; }
 .iot-alert-count {
   margin-left: auto;
   padding: 4px 8px;
   border-radius: 5px;
   font: 600 11px/1 'IBM Plex Mono', monospace;
-  color: #9d9892;
+  color: #7f9ab0;
   background: rgba(255, 98, 87, 0.08);
 }
 .iot-alert-count.hot { color: #ffb1aa; background: rgba(255, 98, 87, 0.18); }
@@ -159,19 +159,19 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(10,9,8, 0.78);
+  background: rgba(3, 9, 15, 0.78);
   backdrop-filter: blur(4px);
 }
 .error-card {
   width: min(560px, 86vw);
   padding: 22px;
   border-radius: 12px;
-  background: #1b1816;
+  background: #0b1a26;
   border: 1px solid rgba(255, 98, 87, 0.5);
-  color: #f5ebdb;
+  color: #dbeaf5;
 }
 .error-card h3 { margin: 0 0 8px; color: #ff8f86; }
-.error-card p { margin: 0 0 14px; font-size: 13px; line-height: 1.7; color: #d1ccc8; word-break: break-word; }
+.error-card p { margin: 0 0 14px; font-size: 13px; line-height: 1.7; color: #b9cfe0; word-break: break-word; }
 .error-card button {
   padding: 6px 14px;
   border-radius: 6px;

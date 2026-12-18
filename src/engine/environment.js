@@ -230,7 +230,7 @@ import { WH } from './namespace.js';
         var ring = new T.Mesh(
           new T.RingGeometry(0.3, 0.34, 40),
           new T.MeshBasicMaterial({
-            color: 0xf1ac35, transparent: true, opacity: 0.32,
+            color: 0x35c5f1, transparent: true, opacity: 0.32,
             side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending
           })
         );

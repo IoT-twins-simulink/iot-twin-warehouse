@@ -49,7 +49,7 @@ import { WH } from './namespace.js';
       ]
     },
     personnel: {
-      title: '人员管理模块', meta: '132 台 / 33 类', color: 0xf1ac35,
+      title: '人员管理模块', meta: '132 台 / 33 类', color: 0x35c5f1,
       items: [
         ['电源', 2], ['LoRa网关', 2], ['RFID 125K读写器', 4], ['RFID125K卡片', 8],
         ['RFID125K控制器', 4], ['RFID125K门禁', 4], ['RFID14443卡片', 8],

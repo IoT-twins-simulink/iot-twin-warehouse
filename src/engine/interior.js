@@ -922,7 +922,7 @@ import { ZONES_META } from '../iot/factoryMeta.js';
       if (i % 3 === 0) {
         var a = new T.Vector3(p[0], p[1] + 0.2, p[2]);
         var mid = new T.Vector3(p[0], LIGHT_Y - 1, (p[2] + hub.z) / 2);
-        W.line([a, mid, hub.clone()], 0xf1ac35, 0.16, flow);
+        W.line([a, mid, hub.clone()], 0x35c5f1, 0.16, flow);
         var dot = W.sphere(0.2, M.cyan, a.x, a.y, a.z, flow, 8);
         dot.castShadow = false;
         pulses.push({ mesh: dot, path: [a, mid, hub.clone()], offset: W.rnd() });
