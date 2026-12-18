@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { WH } from './namespace.js';
+import { createPost } from './post.js';
 
 (function () {
   'use strict';
@@ -137,6 +138,9 @@ import { WH } from './namespace.js';
     }
   }
 
+  var post = null;
+  function draw() { if (post) post.render(0.016); else renderer.render(scene, camera); }
+
   function initRenderer() {
     canvas = $('scene');
     isSoftwareGL = detectSoftwareWebGL();
@@ -195,6 +199,18 @@ import { WH } from './namespace.js';
     if (W.LIGHT && W.LIGHT.init) {
       W.LIGHT.init(renderer, scene, sunLight, hemiLight, ambientLight, fillLight, isSoftwareGL);
     }
+
+    try {
+      post = createPost(renderer, scene, camera, { soft: isSoftwareGL });
+      var _sp = W.LIGHT && W.LIGHT.setPreset;
+      if (_sp) {
+        W.LIGHT.setPreset = function (name) {
+          var r = _sp.apply(this, arguments);
+          post.setNight(name === 'night' ? 1 : name === 'dusk' ? 0.5 : 0);
+          return r;
+        };
+      }
+    } catch (e) { console.warn('post disabled', e); post = null; }
 
     clock = new T.Clock();
   }
@@ -528,7 +544,7 @@ import { WH } from './namespace.js';
 
   function requestShot() {
     toast('正在生成截图…');
-    renderer.render(scene, camera);
+    draw();
     var src = renderer.domElement;
     var c = document.createElement('canvas');
     c.width = src.width; c.height = src.height;
@@ -782,6 +798,7 @@ import { WH } from './namespace.js';
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight, false);
+    if (post) post.setSize(window.innerWidth, window.innerHeight);
   }
 
   var fpsMark = 0, animStarted = false;
@@ -819,7 +836,7 @@ import { WH } from './namespace.js';
     }
 
     projectHotspots();
-    renderer.render(scene, camera);
+    draw();
 
     frameCount++;
     var elapsed = now - fpsMark;
@@ -926,7 +943,7 @@ import { WH } from './namespace.js';
           }
         }
 
-        renderer.render(scene, camera);
+        draw();
         $('loading').classList.add('done');
         document.querySelectorAll('.reveal').forEach(function (el, i) {
           setTimeout(function () { el.classList.add('in'); }, 40 + i * 60);

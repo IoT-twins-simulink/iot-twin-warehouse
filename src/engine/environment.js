@@ -65,8 +65,8 @@ import { WH } from './namespace.js';
   /* ---------------- 远景工业园区天际线（消除“绿桌布”边界） ---------------- */
   function buildHorizon(scene) {
     var g = W.group('远景天际线');
-    var blockMat = new T.MeshStandardMaterial({ color: 0x66737c, roughness: 0.9, metalness: 0.12 });
-    var roofMat = new T.MeshStandardMaterial({ color: 0x4e5962, roughness: 0.85, metalness: 0.2 });
+    var blockMat = new T.MeshStandardMaterial({ color: 0x2e373d, roughness: 0.85, metalness: 0.2 });
+    var roofMat = new T.MeshStandardMaterial({ color: 0x242b30, roughness: 0.85, metalness: 0.2 });
     var blocks = [];
     for (var i = 0; i < 28; i++) {
       var ang = (i / 28) * Math.PI * 2;
@@ -485,7 +485,7 @@ import { WH } from './namespace.js';
     var treeData = [];
     function tree(x, z, s) { treeData.push([x, z, s]); }
     function buildTrees() {
-      var trunkMat = new T.MeshStandardMaterial({ color: 0x5c4734, roughness: 0.94 });
+      var trunkMat = new T.MeshStandardMaterial({ color: 0x2c2015, roughness: 0.94 });
       var crownMat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0.0 });
       var curbMat = M.curb;
       var tm = new T.InstancedMesh(new T.CylinderGeometry(0.18, 0.30, 3.6, 8), trunkMat, treeData.length);
@@ -520,7 +520,7 @@ import { WH } from './namespace.js';
           q2.setFromEuler(e2);
           mtx2.compose(v2, q2, sv2);
           cm.setMatrixAt(i * 6 + k, mtx2);
-          cm.setColorAt(i * 6 + k, new T.Color(greens[(i + k) % greens.length]));
+          cm.setColorAt(i * 6 + k, new T.Color(greens[(i + k) % greens.length]).convertSRGBToLinear().multiplyScalar(0.8));
         });
       });
       tm.instanceMatrix.needsUpdate = true;
@@ -542,7 +542,7 @@ import { WH } from './namespace.js';
     for (ti2 = 0; ti2 < 8; ti2++) tree(W.rr(-152, -146), W.rr(-100, 100), W.rr(0.85, 1.4));
     for (ti2 = 0; ti2 < 8; ti2++) tree(W.rr(146, 152), (ti2 % 2 === 0) ? W.rr(-100, -46) : W.rr(16, 100), W.rr(0.85, 1.4));
 
-    var bushMat = new T.MeshStandardMaterial({ color: 0x3b5732, roughness: 0.94 });
+    var bushMat = new T.MeshStandardMaterial({ color: 0x203a1c, roughness: 0.94 });
     var bushes = new T.InstancedMesh(new T.IcosahedronGeometry(0.95, 1), bushMat, 120);
     for (var bi = 0; bi < 120; bi++) {
       var bx, bz, zone = bi % 3;
