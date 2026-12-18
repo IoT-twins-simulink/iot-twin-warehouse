@@ -167,7 +167,18 @@ const MODES = [
           <button type="button" class="iot-btn" @click="iot.actions.exportLog">导出日志</button>
           <button type="button" class="iot-btn" @click="iot.actions.exportHistory">历史 CSV</button>
           <button type="button" class="iot-btn" @click="iot.actions.injectDemo">注入示例</button>
-          <span class="iot-tip">{{ iot.isTauri ? '终端 + iot_data.log + history.db 同步 · 快捷键 I' : '浏览器模式打印到 DevTools Console · 快捷键 I' }}</span>
+          <button type="button" class="iot-btn" @click="iot.actions.injectAlarmTest">告警测试</button>
+          <button v-if="iot.isTauri" type="button" class="iot-btn" @click="iot.actions.openLogDir">定位日志</button>
+          <button
+            v-if="iot.isTauri"
+            type="button"
+            class="iot-btn"
+            :class="{ on: iot.autostart }"
+            @click="iot.actions.toggleAutostart"
+          >
+            {{ iot.autostart ? '自启:开' : '自启:关' }}
+          </button>
+          <span class="iot-tip">{{ iot.isTauri ? '终端 + iot_data.log + history.db · I' : '内存历史 + 12条规则 · I' }}</span>
         </div>
       </div>
     </section>

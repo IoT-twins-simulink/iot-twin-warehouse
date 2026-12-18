@@ -1,35 +1,24 @@
 /* ============================================================
- * ES Module 化改造：保留原 IIFE 结构，THREE / WH 命名空间改为显式 import。
- * 依赖顺序由 src/engine/start.js 统一保证。
+ * interior.js — V6.0 160×96m 数字工厂 · 八大功能区与真实物理联动设施
+ *
+ *   1) P 区双产线：6 轴伺服机械臂 + 可独立启停/故障三色灯控制 (W.setLineRunning)
+ *   2) B 区冷链 & C 区看板 & A 区看板：全部升级为 W.dynamicScreen 实时刷新
+ *   3) F 区消防安防：真实告警触发声光爆闪 + 红外对射高亮 + 消防喷淋水雾粒子特效
+ *   4) 热力图图层：160×96m 温度场分布图 (W.refreshHeatmap)
+ *   5) 工矿灯接入 S.nightLights 支持黄昏/夜间室内补光
  * ============================================================ */
 import * as THREE from 'three';
 import { WH } from './namespace.js';
-/* ============================================================
- * interior.js — 160×96m 数字工厂 · 完整生产布局（八大功能区）
- *
- *   P 生产区      x -76..-18, z -44..-10  两条自动化产线 + 机械臂 + 安全围栏
- *   Q 质检包装区  x -76..-18, z  -4..28   质检台 + 视觉检测 + 包装台
- *   A 立体仓储区  x -12..30,  z -44..-2   7 排 4 层货架 + 环境感知
- *   B 冷链区      x  36..72,  z -44..-16  封闭冷库（平移门联动）
- *   F 安防消防区  x  36..72,  z -10..6    烟感/火焰/声光联动
- *   E 办公区      x  36..72,  z  10..38   玻璃隔断办公室 + 工位
- *   C 分拣物流区  x -76..28,  z  32..44   输送线 + RFID 龙门 + 暂存
- *   D 门禁人员区  x  34..72,  z  38..47.5 闸机 / 考勤屏 / 红外对射
- *
- * 物流通道：东西主通道 z∈[29,32]；南北通道 x∈[-16,-12] 与 x∈[31,36]。
- * 设备一律用 W.DEV.create：深色机壳 + 实景图标卡片（贴图来自 src/sprites.js）。
- * 独立安装的设备（立杆 / 顶棚 / 台面）也在本文件补上电源线与信号线。
- * ============================================================ */
+import { ZONES_META } from '../iot/factoryMeta.js';
+
 (function (W) {
   'use strict';
   var T = THREE, M = W.mat, S = W.state, D = W.DEV;
   var EAVE = (W.CFG && W.CFG.EAVE) || 16;
   var LIGHT_Y = EAVE - 1.9, PIPE_Y = EAVE - 2.7;
 
-  var C_PWR = 0xa03b2c, C_SIG = 0x2f86ad;
+  var C_PWR = 0x8d3228, C_SIG = 0x2c789a;
 
-  /* 单台独立设备的走线：从设备底部沿 c 点（立柱 / 台背）落到地面
-   * p = [x,y,z] 设备底部中心；c = [cx,cz] 落线基准；floorY 落地高度 */
   function wireDown(p, c, floorY) {
     var f = floorY === undefined ? 0.05 : floorY;
     return [
@@ -48,26 +37,11 @@ import { WH } from './namespace.js';
     ];
   }
 
-  /* 顶棚/台面设备的短接线：设备顶部上行到吊点 */
-  function wireUp(p, len) {
-    var L = len === undefined ? 0.9 : len;
-    return [
-      { color: C_PWR, r: 0.011, pts: [
-        [p[0] - 0.05, p[1], p[2]], [p[0] - 0.07, p[1] + L * 0.45, p[2] - 0.04],
-        [p[0] - 0.07, p[1] + L, p[2] - 0.06]] },
-      { color: C_SIG, r: 0.009, pts: [
-        [p[0] + 0.05, p[1], p[2]], [p[0] + 0.07, p[1] + L * 0.5, p[2] - 0.03],
-        [p[0] + 0.07, p[1] + L, p[2] - 0.05]] }
-    ];
-  }
-
-  /* 墙装设备：cx/cy/cz = 设备中心，ry = 朝向（0 朝 +Z，PI 朝 -Z，±PI/2 朝 ±X）
-   * 尺寸按安装件走（0.26×0.32×0.10），不再是展柜陈列的大面板。 */
   function mount(parent, name, cx, cy, cz, opt) {
     opt = opt || {};
     var s = opt.s || 1;
     var w = 0.26 * s, h = 0.32 * s, d = 0.10 * s;
-    var dev = D.create(name, { w: w, h: h, d: d, noHalo: !!opt.noHalo });
+    var dev = D.create(name, { w: w, h: h, d: d, noHalo: true });
     dev.position.set(cx, cy - h / 2, cz);
     dev.rotation.y = opt.ry || 0;
     if (opt.rx) dev.rotation.x = opt.rx;
@@ -75,7 +49,6 @@ import { WH } from './namespace.js';
     return dev;
   }
 
-  /* 设备底部两根线（电源 / 信号）沿线槽方向垂落到 trayY */
   function dropTo(list, cx, cy, cz, ry, trayY) {
     var nx = Math.sin(ry || 0), nz = Math.cos(ry || 0);
     var px = cx + nx * 0.06, pz = cz + nz * 0.06;
@@ -101,7 +74,8 @@ import { WH } from './namespace.js';
     im.instanceMatrix.needsUpdate = true;
     if (im.instanceColor) im.instanceColor.needsUpdate = true;
     im.frustumCulled = false;
-    im.castShadow = shadow !== false; im.receiveShadow = true;
+    im.castShadow = shadow !== false;
+    im.receiveShadow = true;
     if (parent) parent.add(im);
     return im;
   }
@@ -113,29 +87,28 @@ import { WH } from './namespace.js';
     f.castShadow = false; f.receiveShadow = true;
     var mk = W.plane(160, 96, M.floorMark, 0, 0.05, 0, g);
     mk.castShadow = false; mk.receiveShadow = false;
-    // 四周踢脚
     W.box(160, 0.3, 0.2, M.concrete, 0, 0.15, -47.8, g, false, false);
     W.box(160, 0.3, 0.2, M.concrete, 0, 0.15, 47.8, g, false, false);
     W.box(0.2, 0.3, 96, M.concrete, -79.8, 0.15, 0, g, false, false);
     W.box(0.2, 0.3, 96, M.concrete, 79.8, 0.15, 0, g, false, false);
-    // 通道边缘黄色标线：东西主通道 z∈[29,32]；南北通道 x∈[-16,-12] 与 x∈[31,36]
+
     var marks = [];
     [29, 32].forEach(function (z) {
-      marks.push({ p: [-24, 0.045, z], s: [104, 1, 1] });   // 东西主通道（C 区北缘）
-      marks.push({ p: [53, 0.045, z], s: [39, 1, 1] });     // 东段延续
+      marks.push({ p: [-24, 0.045, z], s: [104, 1, 1] });
+      marks.push({ p: [53, 0.045, z], s: [39, 1, 1] });
     });
     [-16, -12, 31, 36].forEach(function (x) {
       marks.push({ p: [x, 0.045, -7.5], s: [1, 1, 73] });
     });
     inst(W.geo.box(0.16, 0.01, 0.16), M.yellow, marks, g, false);
-    // 人行斑马线（跨越东西主通道 / 连向 D 区门禁）
+
     var zebra = [];
     [-14, 33.5].forEach(function (cx) {
       for (var z = 29.4; z <= 31.8; z += 0.6) zebra.push({ p: [cx, 0.05, z] });
     });
     for (var z2 = 33; z2 <= 37.2; z2 += 0.6) zebra.push({ p: [67.5, 0.05, z2] });
     inst(W.geo.box(2.4, 0.008, 0.32), M.offWhite, zebra, g, false);
-    // A 区西边界 x=-12 矮护栏（不遮挡俯视，又划清边界）
+
     var rail = [];
     for (var z3 = -44; z3 <= -2; z3 += 2) rail.push({ p: [-12, 0.55, z3] });
     inst(W.geo.box(0.1, 1.1, 0.1), M.steel, rail, g, false);
@@ -143,15 +116,47 @@ import { WH } from './namespace.js';
     scene.add(g);
   }
 
-  /* ---------------- P 智能制造区：两条自动化产线 ---------------- */
+  /* ---------------- 产线启停与三色灯控制 ---------------- */
+  var lampOffMat = new T.MeshStandardMaterial({ color: 0x262e35, roughness: 0.6, metalness: 0.2 });
+  function syncLineLamps(lineId) {
+    var st = S.lineState[lineId];
+    if (!st) return;
+    (st.lamps || []).forEach(function (lp) {
+      lp.red.material = st.alarm ? M.redLed : lampOffMat;
+      lp.amber.material = (!st.running && !st.alarm) ? M.amber : lampOffMat;
+      lp.green.material = (st.running && !st.alarm) ? M.greenLed : lampOffMat;
+    });
+  }
+
+  W.setLineRunning = function (lineId, running) {
+    var st = S.lineState[lineId];
+    if (!st) return;
+    st.running = !!running;
+    if (st.running) st.alarm = false;
+    syncLineLamps(lineId);
+  };
+
+  W.setLineAlarm = function (lineId, alarm) {
+    var st = S.lineState[lineId];
+    if (!st) return;
+    st.alarm = !!alarm;
+    if (st.alarm) st.running = false;
+    syncLineLamps(lineId);
+  };
+
+  /* ---------------- P 智能制造区：两条自动化产线 + 6 轴伺服机械臂 ---------------- */
   function buildZoneP(scene) {
     var g = W.group('P·智能制造区');
     var rollers = [], legs = [];
     var pCables = [];
     var machineSensors = ['光电旋转编码器', '转速传感器', '扭矩传感器', '位移传感器', '震动传感器'];
-    [{ z: -34, dir: 1 }, { z: -20, dir: -1 }].forEach(function (L, li) {
+
+    [{ id: 'P1', z: -34, dir: 1 }, { id: 'P2', z: -20, dir: -1 }].forEach(function (L, li) {
       var zc = L.z;
-      /* 输送带：钢架 + 滚筒 + 深色带面（x -70..-24，长 46m、宽 1.6） */
+      var lineTime = 0;
+      var st = S.lineState[L.id];
+      st.lamps = [];
+
       W.box(46, 0.14, 1.7, M.steelDark, -47, 0.86, zc, g);
       W.box(46, 0.07, 1.45, M.rubber, -47, 0.98, zc, g, false);
       W.box(46, 0.08, 0.08, M.steel, -47, 1.05, zc - 0.82, g, false, false);
@@ -161,50 +166,75 @@ import { WH } from './namespace.js';
         legs.push({ p: [lx, 0.43, zc - 0.7] });
         legs.push({ p: [lx, 0.43, zc + 0.7] });
       }
-      /* 带上 8 个纸箱循环移动：到端头回起点，两线反向 */
+
       var boxes = [];
       for (var p = 0; p < 8; p++) {
         var pm = new T.Mesh(W.geo.box(0.8, 0.6, 0.7), W.rnd() > 0.5 ? M.carton : M.cartonAlt);
-        pm.position.set(-70 + p * 5.75, 1.32, zc); pm.castShadow = false;
-        g.add(pm); boxes.push(pm);
+        pm.position.set(-70 + p * 5.75, 1.32, zc);
+        pm.castShadow = false;
+        g.add(pm);
+        boxes.push(pm);
       }
-      W.anim(function (t) {
-        boxes.forEach(function (bm, i) {
-          var u = (t * 2.2 + i * 5.75) % 46;
-          bm.position.x = L.dir > 0 ? -70 + u : -24 - u;
-        });
-      });
-      /* 4 个工位机台（输送带北侧，间隔 10m） */
+
       for (var mi = 0; mi < 4; mi++) {
         var mx = -66 + mi * 10, mz = zc - 2.6;
-        var mc = W.group('工位机台', g); mc.position.set(mx, 0, mz);
+        var mc = W.group('工位机台', g);
+        mc.position.set(mx, 0, mz);
         W.box(3, 2.6, 2.2, M.blue, 0, 1.3, 0, mc);
-        W.box(2.2, 1.0, 0.06, M.glassDark, 0, 1.5, 1.12, mc, false, false);   // 观察窗
-        W.box(3.06, 0.28, 2.26, M.steelDark, 0, 2.5, 0, mc, false, false);    // 顶盖
-        W.box(0.9, 0.5, 0.8, M.steelDark, 0, 0.42, 1.45, mc, false, false);   // 出料口
-        W.cyl(0.03, 0.03, 0.7, M.steelDark, 1.2, 2.95, -0.8, mc, 6, false);   // 灯柱
-        W.cyl(0.09, 0.09, 0.16, M.redLed, 1.2, 3.36, -0.8, mc, 8, false);
-        W.cyl(0.09, 0.09, 0.16, M.amber, 1.2, 3.18, -0.8, mc, 8, false);
-        W.cyl(0.09, 0.09, 0.16, M.greenLed, 1.2, 3.0, -0.8, mc, 8, false);
-        // 状态监测传感器 mount 在机台侧面（s=0.9），dropTo 走线
+        W.box(2.2, 1.0, 0.06, M.glassDark, 0, 1.5, 1.12, mc, false, false);
+        W.box(3.06, 0.28, 2.26, M.steelDark, 0, 2.5, 0, mc, false, false);
+        W.box(0.9, 0.5, 0.8, M.steelDark, 0, 0.42, 1.45, mc, false, false);
+        W.cyl(0.03, 0.03, 0.7, M.steelDark, 1.2, 2.95, -0.8, mc, 6, false);
+        var rLamp = W.cyl(0.09, 0.09, 0.16, lampOffMat, 1.2, 3.36, -0.8, mc, 8, false);
+        var aLamp = W.cyl(0.09, 0.09, 0.16, lampOffMat, 1.2, 3.18, -0.8, mc, 8, false);
+        var gLamp = W.cyl(0.09, 0.09, 0.16, M.greenLed, 1.2, 3.0, -0.8, mc, 8, false);
+        st.lamps.push({ red: rLamp, amber: aLamp, green: gLamp });
         mount(g, machineSensors[(li * 4 + mi) % machineSensors.length], mx + 1.58, 1.5, mz, { ry: Math.PI / 2, s: 0.9 });
         dropTo(pCables, mx + 1.58, 1.5, mz, Math.PI / 2, 0.08);
       }
-      /* 线中段机械臂：圆柱底座 + 大臂 + 小臂，缓慢摆动 ±0.4rad */
-      var robot = W.group('机械臂', g); robot.position.set(-47, 0, zc + 2.4); robot.rotation.y = Math.PI;
-      W.cyl(0.5, 0.62, 0.4, M.steelDark, 0, 0.2, 0, robot, 14);
-      W.cyl(0.3, 0.36, 0.6, M.orange, 0, 0.7, 0, robot, 12);
-      var shoulder = W.group('肩关节', robot); shoulder.position.set(0, 1.0, 0);
-      W.box(0.4, 0.5, 0.4, M.orange, 0, 0, 0, shoulder);
-      W.box(0.22, 1.6, 0.22, M.orange, 0, 0.85, 0, shoulder);
-      var elbow = W.group('肘关节', shoulder); elbow.position.set(0, 1.65, 0);
-      W.box(0.18, 1.2, 0.18, M.orange, 0, 0.5, 0, elbow);
-      W.box(0.3, 0.24, 0.3, M.steelDark, 0, 1.14, 0, elbow, false, false);
-      W.anim(function (t) {
-        shoulder.rotation.y = Math.sin(t * 0.6 + li * 2) * 0.4;
-        elbow.rotation.z = Math.sin(t * 0.45 + li) * 0.25;
+
+      /* 高精度 6 轴伺服机械臂（铸铁底座 + 伺服圆柱关节 + 配重块 + 锥形臂 + 双指夹爪） */
+      var robot = W.group('机械臂', g);
+      robot.position.set(-47, 0, zc + 2.4);
+      robot.rotation.y = Math.PI;
+      W.cyl(0.56, 0.68, 0.36, M.steelDark, 0, 0.18, 0, robot, 16);
+      W.cyl(0.38, 0.46, 0.48, M.orange, 0, 0.56, 0, robot, 14);
+      var shoulder = W.group('肩关节', robot);
+      shoulder.position.set(0, 0.92, 0);
+      // 伺服电机圆筒 + 后配重
+      var sServo = W.cyl(0.26, 0.26, 0.52, M.steelDark, 0, 0, 0, shoulder, 14);
+      sServo.rotation.z = Math.PI / 2;
+      W.box(0.42, 0.38, 0.48, M.steelDark, 0, 0.04, -0.34, shoulder);
+      // 双侧平行大臂结构
+      [-0.14, 0.14].forEach(function (ox) {
+        W.box(0.10, 1.65, 0.22, M.orange, ox, 0.84, 0, shoulder);
       });
-      /* 线边料架 2 组 */
+      var elbow = W.group('肘关节', shoulder);
+      elbow.position.set(0, 1.66, 0);
+      var eServo = W.cyl(0.20, 0.20, 0.46, M.steelDark, 0, 0, 0, elbow, 14);
+      eServo.rotation.z = Math.PI / 2;
+      W.cyl(0.13, 0.10, 1.25, M.orange, 0, 0.62, 0, elbow, 12);
+      // 腕关节 + 双指气动夹爪
+      var wrist = W.group('腕部', elbow);
+      wrist.position.set(0, 1.26, 0);
+      W.cyl(0.11, 0.11, 0.24, M.steelDark, 0, 0.08, 0, wrist, 10, false);
+      W.box(0.36, 0.08, 0.14, M.steel, 0, 0.22, 0, wrist, false, false);
+      W.box(0.05, 0.22, 0.08, M.steelDark, -0.14, 0.34, 0, wrist, false, false);
+      W.box(0.05, 0.22, 0.08, M.steelDark, 0.14, 0.34, 0, wrist, false, false);
+
+      W.anim(function (t, dt) {
+        if (!st.running || st.alarm) return;
+        lineTime += dt;
+        boxes.forEach(function (bm, i) {
+          var u = (lineTime * 2.2 + i * 5.75) % 46;
+          bm.position.x = L.dir > 0 ? -70 + u : -24 - u;
+        });
+        shoulder.rotation.y = Math.sin(lineTime * 0.65 + li * 2) * 0.42;
+        elbow.rotation.z = Math.sin(lineTime * 0.5 + li) * 0.26;
+        wrist.rotation.z = Math.cos(lineTime * 0.9 + li) * 0.35;
+      });
+      syncLineLamps(L.id);
+
       [-62, -30].forEach(function (kx) {
         var rack = W.group('线边料架', g); rack.position.set(kx, 0, zc + 2.7);
         [[-0.9, -0.5], [0.9, -0.5], [-0.9, 0.5], [0.9, 0.5]].forEach(function (pp) {
@@ -216,9 +246,10 @@ import { WH } from './namespace.js';
         W.box(0.7, 0.4, 0.6, M.cartonAlt, 0.5, 1.64, 0, rack, false, false);
       });
     });
+
     inst(W.geo.cyl(0.08, 0.08, 1.5, 8), M.steel, rollers, g, false);
     inst(W.geo.box(0.12, 0.86, 0.12), M.steelDark, legs, g, false);
-    /* 黄色安全围栏围绕两线（西侧 / 东侧各留 1 个出入口） */
+
     var fence = [];
     for (var fx = -72; fx <= -22; fx += 2) {
       fence.push({ p: [fx, 0.55, -36.5] });
@@ -237,8 +268,8 @@ import { WH } from './namespace.js';
       W.box(0.07, 0.07, 8, M.yellow, fx2, 1.08, -32.5, g, false, false);
       W.box(0.07, 0.07, 6, M.yellow, fx2, 1.08, -20.5, g, false, false);
     });
-    W.sign('P 智能制造区  PRODUCTION', 'AUTOMATED LINE ×2  ·  ROBOT  ·  CONDITION MONITORING', 10, 1.3,
-      -47, 5.0, -11, g, 0, { bg: '#2a1d08', bar: '#f0bb27' });
+    W.sign('P 智能制造区  PRODUCTION', 'AUTOMATED LINE ×2  ·  6-AXIS ROBOT  ·  CONDITION MONITORING', 10, 1.3,
+      -47, 5.0, -11, g, 0, { bg: '#261a08', bar: '#d49b1a' });
     W.tubeMesh(pCables, { parent: g, name: 'P区机台线缆', step: 0.12, maxSeg: 14 });
     scene.add(g);
   }
@@ -247,26 +278,23 @@ import { WH } from './namespace.js';
   function buildZoneQ(scene) {
     var g = W.group('Q·质检包装区');
     var qCables = [];
-    /* 4 个质检台：白台面 + 视觉检测龙门小拱 + 发光小屏 */
     [-70, -58, -46, -34].forEach(function (tx) {
-      var tb = W.group('质检台', g); tb.position.set(tx, 0, 8);
+      var tb = W.group('质检台', g);
+      tb.position.set(tx, 0, 8);
       W.box(2.4, 0.08, 1.1, M.white, 0, 0.9, 0, tb, false, true);
       [[-1.1, -0.45], [1.1, -0.45], [-1.1, 0.45], [1.1, 0.45]].forEach(function (pp) {
         W.box(0.08, 0.86, 0.08, M.steelDark, pp[0], 0.43, pp[1], tb, false, false);
       });
-      // 视觉检测龙门小拱
       W.box(0.08, 0.9, 0.08, M.steelDark, -0.6, 1.39, -0.35, tb, false, false);
       W.box(0.08, 0.9, 0.08, M.steelDark, 0.6, 1.39, -0.35, tb, false, false);
       W.box(1.32, 0.1, 0.14, M.steelDark, 0, 1.88, -0.35, tb, false, false);
-      W.box(0.5, 0.3, 0.04, M.cyan, 0, 1.68, -0.35, tb, false, false);   // 发光小屏
-      // 台面设备：扫码枪 / 二维码 / 串口数码屏（wireDown 走线到地面）
+      W.box(0.5, 0.3, 0.04, M.cyan, 0, 1.68, -0.35, tb, false, false);
       var d1 = D.create('扫码枪'); d1.position.set(-0.7, 0.95, 0.25); tb.add(d1);
       var d2 = D.create('二维码'); d2.position.set(0.1, 0.95, 0.3); tb.add(d2);
       var d3 = D.create('串口数码屏'); d3.position.set(0.75, 0.95, 0.25); tb.add(d3);
       qCables = qCables.concat(wireDown([tx - 0.7, 0.95, 8.25], [tx - 0.7, 7.42], 0.06));
       qCables = qCables.concat(wireDown([tx + 0.75, 0.95, 8.25], [tx + 0.75, 7.42], 0.06));
     });
-    /* 2 个包装台 + 缠绕膜托盘堆 */
     [-66, -52].forEach(function (tx) {
       W.box(2.6, 0.1, 1.2, M.offWhite, tx, 0.88, 20, g);
       W.box(0.1, 0.86, 0.1, M.steelDark, tx - 1.15, 0.43, 19.5, g, false, false);
@@ -283,7 +311,7 @@ import { WH } from './namespace.js';
     scene.add(g);
   }
 
-  /* ---------------- A 立体仓储区：货架 + 储存环境感知 ---------------- */
+  /* ---------------- A 立体仓储区 ---------------- */
   function buildZoneA(scene) {
     var g = W.group('A·立体仓储区');
     var posts = [], beams = [], pallets = [], feet = [], cartons = [], wraps = [];
@@ -304,7 +332,7 @@ import { WH } from './namespace.js';
             var pz = zc + dz;
             pallets.push({ p: [cx, ly + 0.16, pz] });
             for (var k = -1; k <= 1; k++) feet.push({ p: [cx + k * 0.45, ly + 0.045, pz] });
-            if (W.rnd() <= 0.16) return;                 // 少量空库位，体现作业节奏
+            if (W.rnd() <= 0.16) return;
             if (W.rnd() > 0.78) {
               wraps.push({ p: [cx, ly + 0.95, pz], s: [1, W.rr(0.9, 1.25), 1] });
             } else {
@@ -328,7 +356,6 @@ import { WH } from './namespace.js';
     inst(W.geo.box(1.0, 0.8, 1.0), M.carton, cartons, g, false);
     inst(W.geo.box(1.14, 1.45, 0.96), M.wrap, wraps, g, false);
 
-    /* 每排端头传感立杆（z=-3.4）：2 台设备 + 库位牌 + wireDown */
     var envSensors = ['温湿度传感器', 'CO2浓度传感器(433MHz)', 'PM2.5传感器', '光照传感器(WiFi)',
       '震动传感器', '位移传感器', '气压传感器', '声音传感器', '激光测距传感器', '红外热感传感器',
       '角度传感器', '超声波液位传感器', 'PM10传感器', '光敏电阻传感器'];
@@ -346,7 +373,6 @@ import { WH } from './namespace.js';
       W.sign('A-' + String(rr + 1).padStart(2, '0') + ' 库位', 'AMBIENT / SENSOR NODE', 1.9, 0.6,
         0, 2.35, 0.1, pole, 0, { bg: '#0c2b21', bar: '#39d98a' });
     }
-    /* 北墙 z=-47.5 高位环境传感器 5 台 + 线槽 + 落线 */
     var aCables2 = [];
     W.box(38, 0.10, 0.12, M.steelDark, 10, 2.72, -47.42, g, false, false);
     ['温湿度传感器(433MHz)', 'CO2浓度传感器(433MHz)', '温湿度传感器(WiFi)', 'PM2.5传感器', '光照传感器(NB-IoT)']
@@ -357,7 +383,7 @@ import { WH } from './namespace.js';
       });
     aCables2.push({ color: C_PWR, r: 0.012, pts: [[10, 2.7, -47.4], [10, 1.5, -47.4], [10, 0.16, -47.4]] });
     aCables2.push({ color: C_SIG, r: 0.010, pts: [[10.08, 2.7, -47.4], [10.08, 1.4, -47.4], [10.08, 0.16, -47.4]] });
-    /* x=-14 南北通道传感柱 4 根 */
+
     var aisleSensors = ['温湿度传感器', 'CO2浓度传感器(433MHz)', 'PM2.5传感器', '光照传感器(WiFi)',
       '震动传感器', '超声波液位传感器', '热偶传感器', '气压传感器'];
     [-36, -24, -12, 0].forEach(function (pz, i) {
@@ -370,15 +396,14 @@ import { WH } from './namespace.js';
         wireDown([-14, 1.05, pz + 0.12], [-14, pz + 0.02])
       );
     });
-    /* 货架端头火焰传感器（对着货架通道） */
     [-9, 27].forEach(function (fx) {
       mount(g, '火焰传感器', fx, 2.72, -2.1, { ry: Math.PI, s: 1.0 });
       aCables2 = aCables2.concat(wireDown([fx, 2.56, -2.2], [fx, -2.9], 0.06));
     });
-    /* 环境状态看板：正对南向主通道 */
-    W.sign('A 区 · 储存环境监测', 'TEMP 22.4℃   HUM 54%   CO2 420ppm   PM2.5 28μg/m³',
-      6.4, 1.2, 9, 5.2, -0.8, g, 0, { bg: '#0c2b21', bar: '#39d98a' });
-    /* 二维码 + 扫码枪复核点（ONE ITEM ONE CODE） */
+
+    // 动态环境看板（实时读数更新）
+    S.envSignA = W.dynamicScreen('envA', 6.8, 1.35, 9, 5.2, -0.8, g, 0, 1024, 192);
+
     mount(g, '二维码', 8.55, 1.5, -2.2, { ry: Math.PI, s: 0.62 });
     mount(g, '扫码枪', 9.55, 1.42, -2.2, { ry: Math.PI, s: 0.9 });
     aCables2 = aCables2.concat(wireDown([9.6, 1.42, -2.28], [9.6, -3.0], 0.06));
@@ -392,11 +417,9 @@ import { WH } from './namespace.js';
   function buildZoneB(scene) {
     var g = W.group('B·冷链区');
     var wall = M.wallCold;
-    // 夹芯板封闭冷库 x 36..72 / z -44..-16（高 7.4）
     W.box(36, 7.4, 0.22, wall, 54, 3.7, -44, g);
     W.box(36, 7.4, 0.22, wall, 54, 3.7, -16, g);
     W.box(0.22, 7.4, 28, wall, 72, 3.7, -30, g);
-    // 西墙 x=36：z=-30 开 3.6m 平移门洞
     W.box(0.22, 7.4, 12.2, wall, 36, 3.7, -37.9, g);
     W.box(0.22, 7.4, 12.2, wall, 36, 3.7, -22.1, g);
     W.box(0.22, 2.9, 3.6, wall, 36, 5.95, -30, g);
@@ -404,19 +427,29 @@ import { WH } from './namespace.js';
       W.box(0.05, 7.3, 0.02, M.offWhite, px, 3.7, -15.87, g, false, false);
       W.box(0.05, 7.3, 0.02, M.offWhite, px, 3.7, -43.87, g, false, false);
     }
-    // 冷库平移门（可开合，由状态机联动）
+
     var door = W.box(0.24, 4.4, 3.6, M.white, 36, 2.2, -30, g);
     S.coldDoor = door;
     W.box(0.34, 0.3, 5.2, M.steel, 36, 4.6, -30, g, false, false);
     W.box(0.34, 4.4, 0.14, M.steel, 36, 2.2, -32.1, g, false, false);
     W.box(0.34, 4.4, 0.14, M.steel, 36, 2.2, -27.9, g, false, false);
     W.box(0.2, 0.16, 0.9, M.steelDark, 35.85, 2.1, -27.2, g, false, false);
+
+    // 冷库平移门响应冷链超温闭环与周期作业
+    var doorOpenRatio = 0;
+    W.anim(function (t, dt) {
+      var target = S.coldAlarmActive ? 0 : (S.coldDoorTarget !== null ? S.coldDoorTarget : ((t % 24) > 18 ? 0.85 : 0));
+      doorOpenRatio = THREE.MathUtils.lerp(doorOpenRatio, target, Math.min(1, dt * 2.5));
+      door.position.z = -30 - doorOpenRatio * 3.2;
+    });
+
     W.sign('冷库门  COLD ROOM  2~8℃', 'R02 / R11  ·  TEMP CLOSED LOOP', 3.8, 0.82,
       35.84, 5.05, -30, g, -Math.PI / 2, { bg: '#123653', bar: '#7ee6ff' });
-    W.screen('cold', 3.2, 1.8, 46, 3.4, -15.85, g, 0);
+
+    var sOut = W.dynamicScreen('cold', 3.2, 1.8, 46, 3.4, -15.85, g, 0);
     W.sign('B 冷链仓储区  2~8℃', 'COLD CHAIN  ·  R02 / R11  ·  TEMP & HUMIDITY', 9.4, 1.25,
       58, 5.6, -15.85, g, 0, { bg: '#123653', bar: '#7ee6ff' });
-    // 库内 2 排不锈钢货架 + 货物
+
     var posts = [], beams = [], goods = [];
     [44, 64].forEach(function (cx) {
       for (var b = 0; b < 4; b++) {
@@ -432,19 +465,17 @@ import { WH } from './namespace.js';
     inst(W.geo.box(0.12, 5.6, 0.12), M.steel, posts, g, false);
     inst(W.geo.box(0.1, 0.12, 4.8), M.rackBlue, beams, g, false);
     inst(W.geo.box(1.15, 1.0, 1.0), M.wrap, goods, g, false);
-    // 冷库地坪：浅蓝灰耐磨地面 + 冷通道标线
-    var coldFloorMat = new T.MeshStandardMaterial({ color: 0x8fa9b8, roughness: 0.82, metalness: 0.06 });
+
+    var coldFloorMat = new T.MeshStandardMaterial({ color: 0x79919f, roughness: 0.72, metalness: 0.10 });
     W.plane(35.6, 27.6, coldFloorMat, 54, 0.036, -30, g).receiveShadow = true;
     [40.5, 67.5].forEach(function (lx) {
       W.box(1.9, 0.008, 26, M.yellow, lx, 0.045, -30, g, false, false);
     });
-    // 通道中部货垛（整托暂存）
     [[54, -25], [54, -31], [54, -37]].forEach(function (p) {
       W.box(1.3, 0.14, 1.05, M.wood, p[0], 0.09, p[1], g, false, false);
       W.box(1.2, 1.1, 0.95, M.wrap, p[0], 0.72, p[1], g, false, false);
       W.box(0.95, 0.5, 0.8, M.carton, p[0], 1.55, p[1], g, false, false);
     });
-    // 库内周转车
     [[50, -20, 0], [60, -40, 0.5]].forEach(function (p) {
       var cart = W.group('冷库周转车', g); cart.position.set(p[0], 0, p[1]); cart.rotation.y = p[2];
       W.box(1.1, 0.10, 0.7, M.steel, 0, 0.55, 0, cart);
@@ -453,14 +484,13 @@ import { WH } from './namespace.js';
         W.cyl(0.08, 0.08, 0.06, M.dark, w2[0], 0.08, w2[1], cart, 8, false).rotation.z = Math.PI / 2;
       });
     });
-    // 冷风机 2 台（北墙）
     [46, 62].forEach(function (fx) {
       W.box(2.4, 1.3, 1.0, M.white, fx, 5.4, -43.3, g);
       for (var i = 0; i < 3; i++) {
         W.cyl(0.36, 0.36, 0.08, M.steelDark, fx - 0.32 + i * 0.32, 5.4, -42.75, g, 12, false).rotation.x = Math.PI / 2;
       }
     });
-    /* 内墙传感器 5 台（北墙）+ 执行器 5 台（南墙内侧） */
+
     var bCables = [];
     W.box(32, 0.09, 0.10, M.steelDark, 54, 3.3, -43.75, g, false, false);
     [['温湿度传感器', 40], ['热偶传感器', 47], ['LoRa温湿度传感器', 54],
@@ -473,9 +503,9 @@ import { WH } from './namespace.js';
       mount(g, it[0], it[1], 4.2, -16.2, { ry: Math.PI, s: 1.15 });
       dropTo(bCables, it[1], 4.2, -16.2, Math.PI, 3.1);
     });
-    // 库内温控屏
-    W.screen('cold', 2.6, 1.5, 54, 2.65, -43.7, g, 0);
-    // 门口：电磁锁 / 门磁 / 数码屏（贴门框外侧面）
+    var sIn = W.dynamicScreen('cold', 2.6, 1.5, 54, 2.65, -43.7, g, 0);
+    S.coldScreens = [sOut, sIn];
+
     [['电磁锁', 2.2, -28.3], ['门磁报警器', 2.1, -31.7], ['串口数码屏', 1.55, -27.3]].forEach(function (it) {
       mount(g, it[0], 35.88, it[1], it[2], { ry: -Math.PI / 2, s: 0.85 });
       dropTo(bCables, 35.88, it[1], it[2], -Math.PI / 2, 0.9);
@@ -485,15 +515,14 @@ import { WH } from './namespace.js';
     scene.add(g);
   }
 
-  /* ---------------- F 安防与消防联动区 ---------------- */
+  /* ---------------- F 安防与消防联动区（真实告警响应 + 消防喷淋水雾） ---------------- */
   function buildZoneF(scene) {
     var g = W.group('F·安防消防区');
-    // 半高隔断：z=-10 一线 x 36..72、x=36 一线 z -10..6
     W.box(36, 2.2, 0.16, M.steelDark, 54, 1.1, -10, g, false, true);
     W.box(0.16, 2.2, 16, M.steelDark, 36, 1.1, -2, g, false, true);
     W.sign('F 安防与消防联动区', 'SECURITY  ·  R04 / R05 / R06  ·  SMOKE / FLAME / IR',
       9, 1.3, 54, 3.0, -9.9, g, 0, { bg: '#3a1414', bar: '#ff6257' });
-    /* 烟雾 / 火焰传感器 6 台：厂房东墙 x=79.6 内侧高位（ry=-PI/2，dropTo 到线槽） */
+
     var fCables = [];
     var smokeNames = ['烟雾传感器', '烟雾传感器(433MHz)', '烟雾传感器(WiFi)', '烟雾传感器(NB-IoT)',
       '烟雾传感器(蓝牙)', 'LoRa烟雾传感器', '火焰传感器', '液化石油气传感器'];
@@ -503,94 +532,145 @@ import { WH } from './namespace.js';
       mount(g, smokeNames[si % smokeNames.length], 79.6, 4.42, sz, { ry: -Math.PI / 2 });
       dropTo(fCables, 79.6, 4.42, sz, -Math.PI / 2, 3.9);
     }
-    // 隔断上的接近开关（低位安装）
     mount(g, '红外反射开关', 36.12, 1.35, -6, { ry: Math.PI / 2 });
     mount(g, '电容接近开关', 36.12, 1.35, -2, { ry: Math.PI / 2 });
     mount(g, '电感式接近开关', 36.12, 1.35, 2, { ry: Math.PI / 2 });
     W.tubeMesh(fCables, { parent: g, name: 'F区墙装线缆', step: 0.1, maxSeg: 14 });
-    // 声光告警灯（周期性演示告警联动）
-    var beacon = W.group('声光告警灯', g); beacon.position.set(54, 0, 7.5);
-    [[0, M.redLed], [0.34, M.amber], [0.68, M.greenLed]].forEach(function (a) {
-      W.cyl(0.24, 0.24, 0.32, a[1], 0, 2.4 + a[0], 0, beacon, 12, false);
-    });
+
+    var beacon = W.group('声光告警灯', g);
+    beacon.position.set(54, 0, 7.5);
+    var rLight = W.cyl(0.24, 0.24, 0.32, lampOffMat, 0, 2.4, 0, beacon, 12, false);
+    var aLight = W.cyl(0.24, 0.24, 0.32, lampOffMat, 0, 2.74, 0, beacon, 12, false);
+    var gLight = W.cyl(0.24, 0.24, 0.32, M.greenLed, 0, 3.08, 0, beacon, 12, false);
     W.cyl(0.06, 0.06, 2.2, M.steelDark, 0, 1.1, 0, beacon, 8, false);
     S.securityBeacon = beacon;
+
+    // 消防喷淋水雾粒子特效（火警触发时激活）
+    var sprayCount = 120;
+    var sprayGeo = new T.BufferGeometry();
+    var sprayPos = new Float32Array(sprayCount * 3);
+    var spraySeeds = [];
+    for (var pi = 0; pi < sprayCount; pi++) {
+      var headX = 44 + (pi % 4) * 8;
+      var headZ = -6 + (Math.floor(pi / 4) % 2) * 8;
+      spraySeeds.push({ x: headX, z: headZ, phase: W.rnd(), vx: W.rr(-1.4, 1.4), vz: W.rr(-1.4, 1.4) });
+      sprayPos[pi * 3] = headX;
+      sprayPos[pi * 3 + 1] = 8;
+      sprayPos[pi * 3 + 2] = headZ;
+    }
+    sprayGeo.setAttribute('position', new T.BufferAttribute(sprayPos, 3));
+    var sprinklers = new T.Points(sprayGeo, new T.PointsMaterial({
+      color: 0xbfe8ff, size: 0.32, transparent: true, opacity: 0.72, depthWrite: false
+    }));
+    sprinklers.visible = false;
+    g.add(sprinklers);
+    S.fireSprinklers = sprinklers;
+
     W.anim(function (t) {
-      var on = (t % 12) < 1.2;                 // 周期性演示告警联动
-      beacon.children[0].visible = on;
-      (S.securityBeams || []).forEach(function (b) { b.material.opacity = on ? 0.95 : 0.45; });
+      var fire = !!S.fireAlarmActive;
+      var intr = !!S.intrusionAlarmActive;
+      if (fire) {
+        var blink = Math.sin(t * 14) > 0;
+        rLight.material = blink ? M.redLed : lampOffMat;
+        aLight.material = blink ? lampOffMat : M.amber;
+        gLight.material = lampOffMat;
+        sprinklers.visible = true;
+        var arr = sprayGeo.attributes.position.array;
+        for (var k = 0; k < sprayCount; k++) {
+          var sd = spraySeeds[k];
+          var u = (t * 0.95 + sd.phase) % 1;
+          arr[k * 3] = sd.x + sd.vx * u;
+          arr[k * 3 + 1] = 12.6 - u * 11.8;
+          arr[k * 3 + 2] = sd.z + sd.vz * u;
+        }
+        sprayGeo.attributes.position.needsUpdate = true;
+      } else if (intr) {
+        rLight.material = lampOffMat;
+        aLight.material = Math.sin(t * 9) > 0 ? M.amber : lampOffMat;
+        gLight.material = lampOffMat;
+        sprinklers.visible = false;
+      } else {
+        rLight.material = lampOffMat;
+        aLight.material = lampOffMat;
+        gLight.material = M.greenLed;
+        sprinklers.visible = false;
+      }
+      (S.securityBeams || []).forEach(function (b) {
+        b.material.opacity = (fire || intr) ? 0.98 : 0.42;
+      });
     });
+
     scene.add(g);
   }
 
   /* ---------------- E 综合办公区 ---------------- */
   function seatedWorker(x, z, rotY, shirtHex) {
     var g = W.group('坐姿员工');
-    var shirt = new T.MeshStandardMaterial({ color: shirtHex, roughness: 0.9 });
-    var trouser = new T.MeshStandardMaterial({ color: 0x2d3b48, roughness: 0.95 });
-    var skin = M.skin, hair = new T.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.95 });
-    // 椅子
-    W.box(0.52, 0.09, 0.5, M.dark, 0, 0.46, 0, g, false, false);
-    W.box(0.52, 0.62, 0.08, M.dark, 0, 0.78, 0.24, g, false, false);
-    W.box(0.07, 0.42, 0.07, M.steelDark, 0, 0.23, 0, g, false, false);
-    W.box(0.42, 0.05, 0.42, M.steelDark, 0, 0.05, 0, g, false, false);
-    // 坐姿：大腿水平、小腿垂直
-    W.box(0.46, 0.16, 0.46, trouser, 0, 0.55, -0.18, g, false, false);
-    W.box(0.17, 0.4, 0.17, trouser, -0.14, 0.3, -0.36, g, false, false);
-    W.box(0.17, 0.4, 0.17, trouser, 0.14, 0.3, -0.36, g, false, false);
-    // 躯干 + 头 + 手臂伸向桌面
-    W.box(0.44, 0.6, 0.28, shirt, 0, 1.02, 0.02, g, false, false);
-    W.sphere(0.19, skin, 0, 1.47, -0.02, g, 10);
-    W.sphere(0.2, hair, 0, 1.54, 0.01, g, 10).scale.set(1, 0.62, 1);
-    W.box(0.12, 0.12, 0.46, skin, -0.23, 1.04, -0.24, g, false, false);
-    W.box(0.12, 0.12, 0.46, skin, 0.23, 1.04, -0.24, g, false, false);
-    g.position.set(x, 0, z); g.rotation.y = rotY || 0;
+    var shirt = new T.MeshStandardMaterial({ color: shirtHex, roughness: 0.85 });
+    var trouser = new T.MeshStandardMaterial({ color: 0x26313c, roughness: 0.9 });
+    var skin = M.skin, hair = new T.MeshStandardMaterial({ color: 0x23272e, roughness: 0.92 });
+    W.box(0.50, 0.08, 0.48, M.dark, 0, 0.46, 0, g, false, false);
+    W.box(0.50, 0.58, 0.08, M.dark, 0, 0.78, 0.22, g, false, false);
+    W.cyl(0.035, 0.035, 0.42, M.steelDark, 0, 0.23, 0, g, 8, false);
+    W.box(0.42, 0.04, 0.42, M.steelDark, 0, 0.04, 0, g, false, false);
+    // 圆柱比例化肢体
+    [-0.12, 0.12].forEach(function (lx) {
+      W.cyl(0.075, 0.068, 0.42, trouser, lx, 0.54, -0.18, g, 8, false).rotation.x = Math.PI / 2;
+      W.cyl(0.068, 0.058, 0.42, trouser, lx, 0.28, -0.36, g, 8, false);
+    });
+    W.cyl(0.17, 0.15, 0.56, shirt, 0, 0.98, 0.02, g, 10, false).scale.set(1.15, 1, 0.72);
+    W.cyl(0.05, 0.055, 0.08, skin, 0, 1.30, 0, g, 8, false);
+    W.sphere(0.13, skin, 0, 1.42, -0.02, g, 10);
+    W.sphere(0.14, hair, 0, 1.48, 0.01, g, 10).scale.set(1, 0.65, 1.05);
+    [-0.22, 0.22].forEach(function (ax) {
+      W.cyl(0.05, 0.045, 0.42, shirt, ax, 1.02, -0.18, g, 8, false).rotation.x = Math.PI / 2.2;
+    });
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY || 0;
     return g;
   }
 
   function workstation(x, z, rotY, shirtHex) {
-    var g = W.group('办公工位'); g.position.set(x, 0, z); g.rotation.y = rotY || 0;
-    // 办公桌
+    var g = W.group('办公工位');
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY || 0;
     W.box(1.9, 0.09, 0.95, M.white, 0, 0.76, 0, g, false, true);
     [[-0.82, -0.38], [0.82, -0.38], [-0.82, 0.38], [0.82, 0.38]].forEach(function (p) {
       W.box(0.08, 0.72, 0.08, M.steelDark, p[0], 0.38, p[1], g, false, false);
     });
-    W.box(1.8, 0.5, 0.06, M.offWhite, 0, 0.5, 0.42, g, false, false);  // 挡板
-    // 显示器 + 屏幕（发光）
+    W.box(1.8, 0.5, 0.06, M.offWhite, 0, 0.5, 0.42, g, false, false);
     W.box(0.72, 0.46, 0.05, M.dark, 0, 1.12, -0.18, g, false, false);
     W.box(0.66, 0.4, 0.01, new T.MeshStandardMaterial({
       color: 0x1a4f70, emissive: 0x1c6d96, emissiveIntensity: 0.85, roughness: 0.3
     }), 0, 1.12, -0.15, g, false, false);
     W.box(0.08, 0.24, 0.08, M.steelDark, 0, 0.88, -0.18, g, false, false);
-    W.box(0.5, 0.02, 0.18, M.dark, 0, 0.82, 0.12, g, false, false);      // 键盘
-    W.box(0.09, 0.04, 0.13, M.dark, 0.36, 0.83, 0.14, g, false, false);  // 鼠标
-    W.box(0.28, 0.05, 0.2, M.carton, -0.62, 0.83, 0.1, g, false, false); // 文件
-    W.cyl(0.045, 0.045, 0.12, M.white, 0.66, 0.86, -0.2, g, 10, false);  // 水杯
+    W.box(0.5, 0.02, 0.18, M.dark, 0, 0.82, 0.12, g, false, false);
+    W.box(0.09, 0.04, 0.13, M.dark, 0.36, 0.83, 0.14, g, false, false);
+    W.box(0.28, 0.05, 0.2, M.carton, -0.62, 0.83, 0.1, g, false, false);
+    W.cyl(0.045, 0.045, 0.12, M.white, 0.66, 0.86, -0.2, g, 10, false);
     g.add(seatedWorker(0, 0.72, 0, shirtHex));
     return g;
   }
 
   function buildZoneE(scene) {
     var g = W.group('E·综合办公区');
-    /* 玻璃隔断围合 x 36..72 / z 10..38（高 3.1，留 2 个 2m 门洞） */
-    W.box(0.1, 3.1, 12, M.glass, 36, 1.55, 16, g, false, false);    // 西墙北段（z 10..22）
-    W.box(0.1, 3.1, 14, M.glass, 36, 1.55, 31, g, false, false);    // 西墙南段（z 24..38，留 z 22..24 门洞）
-    W.box(10, 3.1, 0.1, M.glass, 41, 1.55, 10, g, false, false);    // 北墙西段（x 36..46）
-    W.box(24, 3.1, 0.1, M.glass, 60, 1.55, 10, g, false, false);    // 北墙东段（x 48..72，留 x 46..48 门洞）
-    W.box(36, 3.1, 0.1, M.glass, 54, 1.55, 38, g, false, false);    // 南墙
-    // 顶部压条
+    W.box(0.1, 3.1, 12, M.glass, 36, 1.55, 16, g, false, false);
+    W.box(0.1, 3.1, 14, M.glass, 36, 1.55, 31, g, false, false);
+    W.box(10, 3.1, 0.1, M.glass, 41, 1.55, 10, g, false, false);
+    W.box(24, 3.1, 0.1, M.glass, 60, 1.55, 10, g, false, false);
+    W.box(36, 3.1, 0.1, M.glass, 54, 1.55, 38, g, false, false);
     W.box(0.14, 0.1, 28, M.dark, 36, 3.14, 24, g, false, false);
     W.box(36, 0.1, 0.14, M.dark, 54, 3.14, 10, g, false, false);
     W.box(36, 0.1, 0.14, M.dark, 54, 3.14, 38, g, false, false);
     W.sign('E 综合办公区  OFFICE', 'MANAGEMENT  ·  SCHEDULING  ·  MES TERMINAL', 8.4, 1.2,
       54, 3.9, 10.16, g, 0, { bg: '#0d2237', bar: '#35c5f1' });
-    /* 8 个工位：2 排 × 4 面对面 */
-    var shirts = [0x2f6b9e, 0x8c4f9e, 0x3a8a5a, 0xb06a2c, 0x9e3a4a, 0x4a6ab0, 0x6a8a3a, 0x7a5a9e];
+
+    var shirts = [0x2a5c87, 0x734482, 0x34734d, 0x985d2b, 0x843542, 0x3f5b96, 0x5b7635, 0x674c85];
     [43, 51, 59, 67].forEach(function (wx, i) {
       g.add(workstation(wx, 16, 0, shirts[i]));
       g.add(workstation(wx, 19.2, Math.PI, shirts[i + 4]));
     });
-    /* 会议桌 + 6 椅 */
+
     var mt = W.group('会议桌', g); mt.position.set(54, 0, 30);
     W.box(3.4, 0.08, 1.5, M.white, 0, 0.74, 0, mt, false, true);
     [[-1.5, -0.6], [1.5, -0.6], [-1.5, 0.6], [1.5, 0.6]].forEach(function (pp) {
@@ -605,7 +685,6 @@ import { WH } from './namespace.js';
         W.box(0.07, 0.44, 0.07, M.steelDark, 0, 0.22, 0, ch, false, false);
       });
     });
-    /* 4 盆绿植 */
     [[38.6, 12], [70, 12], [38.6, 36], [70, 36]].forEach(function (p) {
       W.cyl(0.26, 0.2, 0.5, M.concrete, p[0], 0.25, p[1], g, 10, false);
       W.sphere(0.45, M.green, p[0], 0.95, p[1], g, 8).castShadow = false;
@@ -617,7 +696,6 @@ import { WH } from './namespace.js';
   /* ---------------- C 出入库与分拣区 ---------------- */
   function buildZoneC(scene) {
     var g = W.group('C·出入库与分拣');
-    /* 输送线 x -70..22 / z=38（滚筒 + 立柱） */
     var conv = W.group('输送线', g);
     W.box(92, 0.16, 1.5, M.steelDark, -24, 0.9, 38, conv);
     W.box(92, 0.1, 0.1, M.steel, -24, 1.0, 37.3, conv, false, false);
@@ -630,7 +708,6 @@ import { WH } from './namespace.js';
     }
     inst(W.geo.cyl(0.09, 0.09, 1.4, 8), M.steel, rollers, conv, false);
     inst(W.geo.box(0.12, 0.85, 0.12), M.steelDark, legs, conv, false);
-    /* 9 个包裹流动 */
     var parcels = [];
     for (var p = 0; p < 9; p++) {
       var pm = new T.Mesh(W.geo.box(1.0, 0.65, 0.9), W.rnd() > 0.5 ? M.carton : M.cartonAlt);
@@ -640,7 +717,7 @@ import { WH } from './namespace.js';
     W.anim(function (t) {
       parcels.forEach(function (pm2, i) { pm2.position.x = -70 + ((t * 2.6 + i * 10.2) % 92); });
     });
-    // RFID 超高频龙门 x=-8（整托批量盘点）
+
     var gate = W.group('RFID龙门', g);
     [-1, 1].forEach(function (s) {
       W.box(0.3, 3.2, 0.3, M.steelDark, -8 + s * 1.4, 1.6, 38, gate);
@@ -649,7 +726,7 @@ import { WH } from './namespace.js';
     W.box(3.2, 0.32, 0.32, M.steelDark, -8, 3.3, 38, gate);
     W.box(1.2, 0.16, 0.16, M.cyan, -8, 3.1, 38.2, gate, false, false);
     W.sign('RFID 18000 批量盘点', 'UHF GATE  /  PALLET LEVEL', 3.6, 0.8, -8, 3.9, 38.2, gate, 0, { bg: '#123653' });
-    // 分拣工位 3 个（台面 + 屏 + 设备 wireDown）
+
     var cCables = [];
     [-60, -36, -12].forEach(function (wx) {
       W.box(2.6, 0.12, 1.3, M.offWhite, wx, 0.9, 42, g);
@@ -661,17 +738,17 @@ import { WH } from './namespace.js';
       cCables = cCables.concat(wireDown([wx - 0.7, 0.96, 42], [wx - 0.7, 41.4], 0.06));
     });
     W.tubeMesh(cCables, { parent: g, name: 'C区分拣线缆', step: 0.12, maxSeg: 14 });
-    // 托盘暂存垛 7 处（偶数垛贴二维码）
+
     [[-70, 43.6], [-65, 43.6], [-52, 43.6], [-2, 43.6], [4, 43.6], [14, 43.6], [21, 43.6]].forEach(function (pp, pi) {
       var q = W.group('暂存托盘', g); q.position.set(pp[0], 0, pp[1]);
       W.box(1.3, 0.15, 1.1, M.wood, 0, 0.1, 0, q);
       W.box(1.2, 1.2, 1.0, W.rnd() > 0.5 ? M.wrap : M.carton, 0, 0.78, 0, q);
       if (pi % 2 === 0) mount(g, '二维码', pp[0] + 0.38, 1.42, pp[1] - 0.52, { ry: Math.PI, s: 0.6 });
     });
-    // 大屏 + 区牌（挂南墙 z=46.6，朝北展示）
-    W.screen('ops', 8, 2.7, -24, 7.2, 46.6, g, Math.PI);
+
+    S.opsScreen = W.dynamicScreen('ops', 8, 2.7, -24, 7.2, 46.6, g, Math.PI);
     W.sign('C 出入库与分拣区', 'INBOUND · SORTING · OUTBOUND  /  ONE ITEM ONE CODE', 10, 1.4,
-      2, 8.6, 46.6, g, Math.PI, { bg: '#0d2a44', bar: '#f0bb27' });
+      2, 8.6, 46.6, g, Math.PI, { bg: '#0d2a44', bar: '#d49b1a' });
     scene.add(g);
   }
 
@@ -681,7 +758,7 @@ import { WH } from './namespace.js';
     S.securityBeams = [];
     W.sign('D 人员管理系统', 'ATTENDANCE  ·  ACCESS CONTROL  ·  FACE ID', 8.4, 1.2,
       67, 3.9, 47.6, g, Math.PI, { bg: '#0d2a44', bar: '#35c5f1' });
-    // 登记台 + 管理员（坐着）+ 台上 4 台 RFID 设备 + wireDown
+
     var reg = W.group('登记台', g); reg.position.set(70, 0, 42);
     W.box(2.2, 0.1, 1.0, M.white, 0, 0.78, 0, reg);
     W.box(0.7, 0.46, 0.05, M.dark, -0.4, 1.1, -0.2, reg, false, false);
@@ -689,13 +766,13 @@ import { WH } from './namespace.js';
     ['RFID 125K读写器', 'RFID125K卡片', 'RFID125K控制器', '串口数码屏'].forEach(function (name, i) {
       var d = D.create(name); d.position.set(-0.9 + i * 0.45, 0.84, 0.24); d.scale.setScalar(0.8); reg.add(d);
     });
-    reg.add(seatedWorker(0, 0.75, Math.PI, 0x2f6b9e));
+    reg.add(seatedWorker(0, 0.75, Math.PI, 0x2a5c87));
     var dCables = [];
     for (var di = 0; di < 4; di++) {
       dCables = dCables.concat(wireDown([70 - 0.9 + di * 0.45, 0.84, 42.24], [70 - 0.9 + di * 0.45, 41.55], 0.06));
     }
     W.tubeMesh(dCables, { parent: g, name: 'D区登记台线缆', step: 0.12, maxSeg: 14 });
-    /* 三通道摆臂闸机 z=41.5（摆臂与指示灯交给状态机联动） */
+
     var tg = W.group('闸机组', g);
     S.gateArms = []; S.gateLeds = [];
     [62, 65.4, 68.8, 72.2].forEach(function (gx, i) {
@@ -716,7 +793,7 @@ import { WH } from './namespace.js';
         });
       }
     });
-    // RFID 读写器 mount 在闸机上方
+
     var pCables = [];
     [62, 68.8].forEach(function (gx) {
       mount(g, 'RFID 125K读写器', gx, 1.55, 40.62, { ry: 0, s: 0.85 });
@@ -725,13 +802,13 @@ import { WH } from './namespace.js';
     mount(g, '串口数码屏', 65.4, 1.5, 40.62, { ry: 0, s: 1.0 });
     mount(g, '数码管', 72.2, 1.5, 40.62, { ry: 0, s: 1.0 });
     W.tubeMesh(pCables, { parent: g, name: 'D区门禁线缆', step: 0.1, maxSeg: 12 });
-    // 人脸识别立柱 2 根
+
     [[60.2, 45.2], [75.4, 45.2]].forEach(function (p) {
       W.cyl(0.09, 0.12, 1.5, M.steelDark, p[0], 0.75, p[1], g, 10);
       W.box(0.36, 0.52, 0.1, M.dark, p[0], 1.7, p[1], g, false, false);
       W.box(0.28, 0.4, 0.02, M.cyanDim, p[0], 1.7, p[1] - 0.06, g, false, false);
     });
-    // 考勤大屏（挂东墙 x=79.55 / z=42，可由状态机刷新）
+
     (function () {
       var c = document.createElement('canvas'); c.width = 512; c.height = 288;
       var ctx = c.getContext('2d');
@@ -741,24 +818,29 @@ import { WH } from './namespace.js';
       m.position.set(79.55, 5.2, 42); m.rotation.y = -Math.PI / 2; g.add(m);
       S.updateAccessScreen = function (status, name) {
         ctx.fillStyle = '#071a2b'; ctx.fillRect(0, 0, 512, 288);
-        ctx.strokeStyle = 'rgba(53,197,241,0.4)'; ctx.lineWidth = 2; ctx.strokeRect(8, 8, 496, 272);
-        ctx.fillStyle = '#35c5f1'; ctx.font = 'bold 24px monospace';
+        ctx.strokeStyle = status === 'LOCKED' ? 'rgba(255,98,87,0.75)' : 'rgba(53,197,241,0.4)';
+        ctx.lineWidth = 2; ctx.strokeRect(8, 8, 496, 272);
+        ctx.fillStyle = status === 'LOCKED' ? '#ff6257' : '#35c5f1';
+        ctx.font = 'bold 24px monospace';
         ctx.fillText('D  ATTENDANCE / ACCESS', 26, 46);
         ctx.font = 'bold 40px "Microsoft YaHei", sans-serif';
-        ctx.fillStyle = status === 'GRANTED' ? '#45d6a0' : '#eaf5fb';
-        ctx.fillText(status === 'GRANTED' ? '通行 · 已开门' : '请刷卡 / SCAN', 26, 106);
+        ctx.fillStyle = status === 'GRANTED' ? '#45d6a0' : status === 'LOCKED' ? '#ff6257' : '#eaf5fb';
+        ctx.fillText(
+          status === 'GRANTED' ? '通行 · 已开门' : status === 'LOCKED' ? '锁定 · R07告警' : '请刷卡 / SCAN',
+          26, 106
+        );
         ctx.font = '20px monospace'; ctx.fillStyle = '#8fb6cd';
         ctx.fillText('RFID 125K  /  ISO14443  /  2.4G RTLS', 28, 148);
         ctx.fillText(name || '等待员工刷卡…', 28, 186);
-        ctx.fillStyle = status === 'GRANTED' ? '#45d6a0' : '#ffab2e';
+        ctx.fillStyle = status === 'GRANTED' ? '#45d6a0' : status === 'LOCKED' ? '#ff6257' : '#ffab2e';
         ctx.fillRect(28, 212, 456, 6);
         ctx.font = '18px monospace'; ctx.fillStyle = '#8fb6cd';
-        ctx.fillText('R07 非法卡锁定   ·   电磁锁 / 蜂鸣器 联动', 28, 252);
+        ctx.fillText('R07 非法卡锁定   ·   R08 疏散常开联动', 28, 252);
         t.needsUpdate = true;
       };
       S.updateAccessScreen('IDLE', '等待员工刷卡…');
     })();
-    // 人行门内侧红外对射（z=45.15，x=66.35/68.85）
+
     W.box(0.14, 1.9, 0.14, M.dark, 66.35, 0.95, 45.15, g, false, false);
     W.box(0.14, 1.9, 0.14, M.dark, 68.85, 0.95, 45.15, g, false, false);
     for (var i = 0; i < 4; i++) {
@@ -768,7 +850,7 @@ import { WH } from './namespace.js';
     var beam = W.line([new T.Vector3(66.45, 1.15, 45.15), new T.Vector3(68.75, 1.15, 45.15)], 0xffd24a, 0.55, g);
     S.securityBeams.push(beam);
     mount(g, '红外对射光栅', 66.35, 1.72, 45.15, { ry: Math.PI / 2, s: 0.85 });
-    // 门（z=47）到闸机的通行导向黄标线
+
     var guides = [];
     [63.7, 67.1, 70.5].forEach(function (cx) {
       for (var z = 42.9; z <= 46.9; z += 1.2) guides.push({ p: [cx, 0.07, z] });
@@ -777,7 +859,7 @@ import { WH } from './namespace.js';
     scene.add(g);
   }
 
-  /* ---------------- 顶部设施 ---------------- */
+  /* ---------------- 顶部设施（工矿灯接入 S.nightLights） ---------------- */
   function buildCeiling(scene) {
     var g = W.group('顶部设施');
     var shades = [], lamps = [], rods = [];
@@ -791,11 +873,12 @@ import { WH } from './namespace.js';
     inst(W.geo.box(0.04, 1.2, 0.04), M.steelDark, rods, g, false);
     inst(new T.CylinderGeometry(0.5, 0.72, 0.4, 12, 1, true), M.steel, shades, g, false);
     inst(W.geo.box(0.9, 0.04, 0.9), M.lamp, lamps, g, false);
-    [[-40, -20], [40, -20], [-40, 24], [40, 24]].forEach(function (p) {
-      var pl = new T.PointLight(0xfff0d6, 0.3, 52, 2);
-      pl.position.set(p[0], LIGHT_Y - 0.5, p[1]); g.add(pl);
+    [[-40, 0], [40, 0]].forEach(function (p) {
+      var pl = new T.PointLight(0xfff0d6, 0.06, 115, 1.4);
+      pl.position.set(p[0], LIGHT_Y - 0.6, p[1]);
+      g.add(pl);
+      S.nightLights.push({ light: pl, sprite: null, base: 1.15 });
     });
-    // 消防管道沿 X 两条（含下垂喷淋头）
     [-28, 16].forEach(function (z) {
       W.cyl(0.1, 0.1, 156, M.pipeRed, 0, PIPE_Y, z, g, 10, false).rotation.z = Math.PI / 2;
       for (var sx = -75; sx <= 75; sx += 6) {
@@ -803,10 +886,8 @@ import { WH } from './namespace.js';
         W.sphere(0.06, M.offWhite, sx, PIPE_Y - 0.4, z, g, 6).castShadow = false;
       }
     });
-    // 桥架
     W.box(156, 0.18, 0.6, M.steel, 0, PIPE_Y + 0.5, 2, g, false, false);
     W.box(0.6, 0.18, 88, M.steel, -14, PIPE_Y + 0.5, -7, g, false, false);
-    // 南墙内侧 5 个安全出口牌
     for (var ex = -64; ex <= 64; ex += 32) {
       W.sign('安全出口  EXIT', 'EMERGENCY  ·  R08', 2.6, 0.7, ex, 7.5, 47.65, g, Math.PI,
         { bg: '#1b6b45', bar: '#45d6a0' });
@@ -820,21 +901,21 @@ import { WH } from './namespace.js';
     var flow = W.group('数据链路'); S.flowGroup = flow;
     var hub = new T.Vector3(10, LIGHT_Y - 1, 10);
     var nodeBoxes = [], nodeLeds = [], pulses = [];
-    // 边缘网关柜 hub
     W.box(1.6, 2.4, 1.0, M.dark, hub.x, 1.2, hub.z, sensors);
     for (var li = 0; li < 5; li++) W.box(1.2, 0.06, 0.03, M.cyan, hub.x, 0.5 + li * 0.4, hub.z + 0.52, sensors, false, false);
     W.sign('EDGE GATEWAY', 'MQTT / ZIGBEE / LORA / WiFi / BT / 433 / NB-IoT', 5.4, 1.2,
       hub.x, 3.4, hub.z + 0.6, sensors, 0, { bg: '#0d2237' });
-    /* 感知节点约 30 个：A 各排端头 / 6 卷帘门内侧 / B / F / E / C / P / Q */
+
     var spots = [];
-    for (var r = 0; r < 7; r++) spots.push([-9 + r * 6, 6.2, -3.4]);           // A 排端头
-    [-60, -36, -12, 12, 36, 60].forEach(function (dx) { spots.push([dx, 6.6, 46.8]); }); // 卷帘门内侧
-    [[40, 5.5, -30], [68, 5.5, -30], [54, 6.2, -18]].forEach(function (p) { spots.push(p); });   // B
-    [[40, 4.8, -6], [68, 4.8, -6]].forEach(function (p) { spots.push(p); });                     // F
-    [[40, 3.6, 12], [68, 3.6, 36]].forEach(function (p) { spots.push(p); });                     // E
-    [[-60, 4.2, 40], [-30, 4.2, 40], [0, 4.2, 40], [20, 4.2, 40]].forEach(function (p) { spots.push(p); }); // C
-    [[-70, 4.5, -12], [-50, 4.5, -12], [-30, 4.5, -12], [-47, 4.5, -36]].forEach(function (p) { spots.push(p); }); // P
-    [[-60, 4.2, 10], [-30, 4.2, 10]].forEach(function (p) { spots.push(p); });                   // Q
+    for (var r = 0; r < 7; r++) spots.push([-9 + r * 6, 6.2, -3.4]);
+    [-60, -36, -12, 12, 36, 60].forEach(function (dx) { spots.push([dx, 6.6, 46.8]); });
+    [[40, 5.5, -30], [68, 5.5, -30], [54, 6.2, -18]].forEach(function (p) { spots.push(p); });
+    [[40, 4.8, -6], [68, 4.8, -6]].forEach(function (p) { spots.push(p); });
+    [[40, 3.6, 12], [68, 3.6, 36]].forEach(function (p) { spots.push(p); });
+    [[-60, 4.2, 40], [-30, 4.2, 40], [0, 4.2, 40], [20, 4.2, 40]].forEach(function (p) { spots.push(p); });
+    [[-70, 4.5, -12], [-50, 4.5, -12], [-30, 4.5, -12], [-47, 4.5, -36]].forEach(function (p) { spots.push(p); });
+    [[-60, 4.2, 10], [-30, 4.2, 10]].forEach(function (p) { spots.push(p); });
+
     spots.forEach(function (p, i) {
       nodeBoxes.push({ p: p });
       nodeLeds.push({ p: [p[0], p[1] + 0.14, p[2] + 0.11] });
@@ -858,7 +939,7 @@ import { WH } from './namespace.js';
         p.mesh.scale.setScalar(0.7 + Math.sin(u * Math.PI) * 0.6);
       });
     });
-    /* 8 个墙角 / 墙面摄像机（高 8.4） */
+
     [[-78, -44], [78, -44], [-78, 44], [78, 44]].forEach(function (c) {
       var cam = W.group('摄像头', sensors);
       cam.position.set(c[0], 8.4, c[1]);
@@ -878,6 +959,96 @@ import { WH } from './namespace.js';
     scene.add(sensors); scene.add(flow);
   }
 
+  /* ---------------- 环境温度场热力图图层 ---------------- */
+  var heatCanvas, heatCtx, heatTex;
+  function tempToRgba(temp) {
+    if (temp <= 8) return 'rgba(42, 165, 255, 0.58)';       // 冷链低温蓝
+    if (temp <= 24) return 'rgba(54, 214, 152, 0.42)';      // 舒适翠绿
+    if (temp <= 28.5) return 'rgba(240, 189, 44, 0.50)';    // 温升琥珀
+    return 'rgba(255, 76, 62, 0.68)';                        // 超温告警红
+  }
+
+  function refreshHeatmap() {
+    if (!heatCtx || !heatTex) return;
+    var W2 = 640, H2 = 384;
+    heatCtx.clearRect(0, 0, W2, H2);
+    var tm = W.TELEMETRY || {};
+    ZONES_META.forEach(function (z) {
+      if (z.id === 'M') return; // 机房在厂房东侧外部
+      var st = tm[z.id] || {};
+      var temp = typeof st.temp === 'number' ? st.temp : z.baseTemp;
+      var cx = (z.center[0] + 80) / 160 * W2;
+      var cy = (z.center[2] + 48) / 96 * H2;
+      var rw = (z.bounds[2] - z.bounds[0]) / 160 * W2 * 0.7;
+      var rh = (z.bounds[3] - z.bounds[1]) / 96 * H2 * 0.7;
+      var r = Math.max(rw, rh);
+      var grad = heatCtx.createRadialGradient(cx, cy, 4, cx, cy, r);
+      grad.addColorStop(0, tempToRgba(temp));
+      grad.addColorStop(0.6, tempToRgba(temp).replace(/0\.\d+\)$/, '0.24)'));
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      heatCtx.fillStyle = grad;
+      heatCtx.fillRect(0, 0, W2, H2);
+    });
+    heatTex.needsUpdate = true;
+  }
+
+  function buildHeatmap(scene) {
+    var g = W.group('温度热力图');
+    heatCanvas = document.createElement('canvas');
+    heatCanvas.width = 640; heatCanvas.height = 384;
+    heatCtx = heatCanvas.getContext('2d');
+    heatTex = new T.CanvasTexture(heatCanvas);
+    var mat = new T.MeshBasicMaterial({
+      map: heatTex, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4
+    });
+    var plane = W.plane(160, 96, mat, 0, 0.08, 0, g);
+    plane.castShadow = false; plane.receiveShadow = false;
+    g.visible = !!S.layers.heatmap;
+    S.heatmapGroup = g;
+    scene.add(g);
+    refreshHeatmap();
+  }
+
+  W.refreshDynamicScreens = function () {
+    var tm = W.TELEMETRY || {};
+    var alerts = W.ALERTS || [];
+    var list = (W.INSTALL && W.INSTALL.devices) || [];
+    var online = list.filter(function (d) { return d.online !== false; }).length;
+    var activeAlerts = alerts.filter(function (a) { return !a.acked; }).length;
+
+    var b = tm.B || {};
+    (S.coldScreens || []).forEach(function (scr) {
+      scr.update({
+        temp: typeof b.cold === 'number' ? b.cold : (typeof b.temp === 'number' ? b.temp : 4.2),
+        hum: typeof b.humidity === 'number' ? b.humidity : 62,
+        alarm: !!S.coldAlarmActive
+      });
+    });
+
+    var a = tm.A || {};
+    if (S.envSignA) {
+      S.envSignA.update({
+        temp: typeof a.temp === 'number' ? a.temp : 22.4,
+        hum: typeof a.humidity === 'number' ? a.humidity : 54,
+        co2: typeof a.co2 === 'number' ? a.co2 : 420,
+        pm25: typeof a.pm25 === 'number' ? a.pm25 : 28,
+        alarm: (typeof a.temp === 'number' && a.temp > 30) || (typeof a.pm25 === 'number' && a.pm25 > 75)
+      });
+    }
+
+    if (S.opsScreen) {
+      var jobsEl = document.getElementById('kpiJobs');
+      var jobs = jobsEl ? parseInt(String(jobsEl.textContent).replace(/,/g, ''), 10) || 1284 : 1284;
+      S.opsScreen.update({
+        jobs: jobs,
+        online: list.length ? online : 304,
+        total: list.length ? list.length : 304,
+        alarms: activeAlerts
+      });
+    }
+  };
+
+  W.refreshHeatmap = refreshHeatmap;
   W.seatedWorker = seatedWorker;
   W.workstation = workstation;
 
@@ -893,5 +1064,6 @@ import { WH } from './namespace.js';
     buildZoneD(scene);
     buildCeiling(scene);
     buildIoT(scene);
+    buildHeatmap(scene);
   };
 })(WH);

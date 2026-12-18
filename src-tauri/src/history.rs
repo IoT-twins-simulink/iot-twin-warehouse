@@ -1,10 +1,8 @@
-﻿//! 遥测历史库（SQLite）
+//! 遥测历史库（SQLite）
 //!
-//! 每一帧 JSON 里的数值字段都会落一行 telemetry：
+//! 每一帧 JSON 里的数值字段都会按标准别名归一化（canonical_metric）后落行：
 //!   ts / device / zone / metric / value / raw
-//! 供右侧曲线、历史查询与 CSV 导出使用。
-//!
-//! 数据库位置：<app_data_dir>/history.db（WAL 模式，写入不阻塞读取）。
+//! 供右侧曲线、历史统计与 CSV 导出使用。
 
 use rusqlite::{params, Connection};
 use serde::Serialize;
@@ -16,6 +14,24 @@ static DB: OnceLock<Mutex<Connection>> = OnceLock::new();
 
 fn db() -> Option<&'static Mutex<Connection>> {
     DB.get()
+}
+
+/// 将设备厂商字段别名归一化为标准指标名
+pub fn canonical_metric(key: &str) -> &str {
+    match key {
+        "temp" | "temperature" | "temp_a" | "t" => "temp",
+        "cold" | "temp_b" | "cold_temp" => "cold",
+        "humidity" | "hum" | "rh" => "humidity",
+        "pm25" | "pm2_5" | "pm" => "pm25",
+        "co2" | "CO2" => "co2",
+        "level" | "liquid" => "level",
+        "smoke" | "smk" => "smoke",
+        "flame" | "fire" => "flame",
+        "gas" | "lpg" | "ch4" => "gas",
+        "access_fail" | "rfid_fail" => "access_fail",
+        "emergency" | "evacuate" => "emergency",
+        other => other,
+    }
 }
 
 #[derive(Serialize)]
@@ -93,7 +109,7 @@ fn text_of(v: &Value, keys: &[&str]) -> String {
     String::new()
 }
 
-/// 落库一帧 JSON 遥测（只记录数值字段）
+/// 落库一帧 JSON 遥测（只记录数值字段，并归一化指标别名）
 pub fn record(text: &str) {
     let Some(db) = db() else { return };
     let Ok(v) = serde_json::from_str::<Value>(text) else { return };
@@ -109,7 +125,7 @@ pub fn record(text: &str) {
             break;
         }
         if let Some(n) = val.as_f64() {
-            rows.push((k.clone(), n));
+            rows.push((canonical_metric(k).to_string(), n));
         }
     }
     if rows.is_empty() {
@@ -138,9 +154,10 @@ pub fn query(metric: &str, minutes: u32, limit: u32) -> Vec<HistoryPoint> {
     ) else {
         return Vec::new();
     };
+    let canon = canonical_metric(metric);
     let window = format!("-{} minutes", minutes.max(1));
     let mut rows: Vec<HistoryPoint> = stmt
-        .query_map(params![metric, window, limit.max(1)], |r| {
+        .query_map(params![canon, window, limit.max(1)], |r| {
             Ok(HistoryPoint { ts: r.get(0)?, value: r.get(1)? })
         })
         .map(|it| it.filter_map(|x| x.ok()).collect())
@@ -177,14 +194,19 @@ pub fn stats(metric: &str, minutes: u32) -> HistoryStats {
     let empty = HistoryStats { count: 0, min: 0.0, max: 0.0, avg: 0.0 };
     let Some(db) = db() else { return empty };
     let Ok(conn) = db.lock() else { return empty };
+    let canon = canonical_metric(metric);
     let window = format!("-{} minutes", minutes.max(1));
     let row = conn.query_row(
         "SELECT COUNT(*), COALESCE(MIN(value),0), COALESCE(MAX(value),0), COALESCE(AVG(value),0)
          FROM telemetry WHERE metric = ?1 AND ts >= datetime('now','localtime', ?2)",
-        params![metric, window],
+        params![canon, window],
         |r| Ok(HistoryStats { count: r.get(0)?, min: r.get(1)?, max: r.get(2)?, avg: r.get(3)? }),
     );
     row.unwrap_or(empty)
+}
+
+fn format_csv_row(ts: &str, device: &str, zone: &str, metric: &str, value: f64) -> String {
+    format!("{},{},{},{},{}\r\n", ts, device, zone, metric, value)
 }
 
 /// 导出最近 N 分钟为 CSV，返回写入行数
@@ -218,7 +240,7 @@ pub fn export_csv(path: &str, minutes: u32) -> Result<usize, String> {
     let mut out = String::from("\u{feff}时间,设备,区域,指标,数值\r\n");
     let mut n = 0usize;
     for row in rows.flatten() {
-        out.push_str(&format!("{},{},{},{},{}\r\n", row.0, row.1, row.2, row.3, row.4));
+        out.push_str(&format_csv_row(&row.0, &row.1, &row.2, &row.3, row.4));
         n += 1;
     }
     std::fs::write(path, out).map_err(|e| e.to_string())?;
@@ -230,5 +252,29 @@ pub fn clear() {
     let Some(db) = db() else { return };
     if let Ok(conn) = db.lock() {
         let _ = conn.execute("DELETE FROM telemetry", []);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{canonical_metric, format_csv_row};
+
+    #[test]
+    fn normalizes_metric_aliases() {
+        assert_eq!(canonical_metric("temperature"), "temp");
+        assert_eq!(canonical_metric("temp_a"), "temp");
+        assert_eq!(canonical_metric("temp_b"), "cold");
+        assert_eq!(canonical_metric("rh"), "humidity");
+        assert_eq!(canonical_metric("pm2_5"), "pm25");
+        assert_eq!(canonical_metric("CO2"), "co2");
+        assert_eq!(canonical_metric("liquid"), "level");
+        assert_eq!(canonical_metric("smk"), "smoke");
+        assert_eq!(canonical_metric("custom_val"), "custom_val");
+    }
+
+    #[test]
+    fn formats_csv_row() {
+        let row = format_csv_row("2026-12-17 10:00:00.000", "TEMP-A01", "A", "temp", 24.5);
+        assert_eq!(row, "2026-12-17 10:00:00.000,TEMP-A01,A,temp,24.5\r\n");
     }
 }

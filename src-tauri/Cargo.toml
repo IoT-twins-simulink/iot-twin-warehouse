@@ -1,7 +1,7 @@
 [package]
 name = "iot-twin-warehouse"
-version = "4.1.0"
-description = "智慧仓储中心 · Vite + Vue 3 + Tauri/Rust 三维数字孪生与 WebSocket / 本地串口数据接入"
+version = "6.0.0"
+description = "智慧数字工厂 · Vite + Vue 3 + Tauri/Rust 三维数字孪生与实时数据接入"
 authors = ["物联网设计大赛"]
 edition = "2021"
 rust-version = "1.77.2"

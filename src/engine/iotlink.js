@@ -1,31 +1,18 @@
 /* ============================================================
- * iotlink.js — 数据 → 3D 场景联动
- *
- * 收到遥测 / 告警时，在对应设备或区域上方打一圈扩散光环：
- *   · 实时数据（正常）：青色，每 6 秒最多一次
- *   · P1 / P2 告警：橙 / 黄，每 1.2 秒最多一次
- *   · P0 告警：红色
- * 设备优先按名称匹配已安装设备坐标，匹配不到则落到功能区中心。
+ * iotlink.js — V6.0 数据 → 3D 场景脉冲、镜头定位与真实物理联动控制
  * ============================================================ */
 import * as THREE from 'three';
 import { WH } from './namespace.js';
+import { ZONES_BY_ID } from '../iot/factoryMeta.js';
 
 (function (W) {
   'use strict';
   var T = THREE;
 
-  var ZONES = {
-    P: [-47, 1.2, -27],
-    Q: [-47, 1.2, 12],
-    A: [9, 1.2, -23],
-    B: [54, 1.2, -30],
-    C: [-24, 1.2, 38],
-    D: [53, 1.2, 38],
-    E: [54, 1.2, 25],
-    F: [54, 1.2, -2],
-    M: [90, 2.2, 6],
-    入口: [67.6, 2.2, 50]
-  };
+  var ZONES = { 入口: [67.6, 2.2, 50] };
+  Object.keys(ZONES_BY_ID).forEach(function (id) {
+    ZONES[id] = ZONES_BY_ID[id].center;
+  });
 
   var COLORS = {
     P0: 0xff3b30,
@@ -40,10 +27,15 @@ import { WH } from './namespace.js';
   function scene() { return W.SCENE; }
 
   function devicePos(name) {
+    if (!name) return null;
+    var q = String(name).toLowerCase();
     var list = (W.INSTALL && W.INSTALL.devices) || [];
     for (var i = 0; i < list.length; i++) {
-      if (list[i].name === name) {
-        return [list[i].x, list[i].y + 0.5, list[i].z];
+      var d = list[i];
+      if ((d.bindId && d.bindId.toLowerCase() === q) ||
+          d.id === name ||
+          d.name.toLowerCase() === q) {
+        return [d.x, d.y + 0.5, d.z];
       }
     }
     return null;
@@ -101,12 +93,6 @@ import { WH } from './namespace.js';
 
   W.anim(update);
 
-  /**
-   * 打一圈联动光环
-   * @param {string} device 设备名（可为空）
-   * @param {string} zone   功能区 P/Q/A/B/C/D/E/F/M
-   * @param {string} level  P0 / P1 / P2 / 空
-   */
   function pulse(device, zone, level) {
     var key = (device || '') + '|' + (zone || '');
     var now = performance.now();
@@ -123,6 +109,64 @@ import { WH } from './namespace.js';
     addRing(pos, COLORS[level] || COLORS.live, isAlert);
   }
 
+  /* 点击告警/设备后，飞向目标并打强提示光环 */
+  function focusTarget(device, zone, exactPos) {
+    var pos = exactPos || devicePos(device) || ZONES[zone] || ZONES.E;
+    if (!pos) return;
+    addRing(pos, COLORS.P0, true);
+    if (W.focusPoint) W.focusPoint(pos[0], pos[1], pos[2]);
+  }
+
+  /* 12 条规则触发后的真实 3D 物理执行器联动 */
+  function applyLinkage(alert) {
+    if (!alert) return;
+    var S = W.state || {};
+    var z = alert.zone || '';
+    var m = alert.metric || '';
+    var r = alert.ruleId || '';
+    var msg = alert.message || '';
+
+    if (z === 'B' || m === 'cold' || r === 'R02' || r === 'R11') {
+      S.coldAlarmActive = true;
+      S.coldDoorTarget = 0;
+    }
+    if (z === 'F' || m === 'smoke' || m === 'flame' || m === 'gas' || r === 'R04' || r === 'R05' || r === 'R06' || /烟雾|火/.test(msg)) {
+      S.fireAlarmActive = true;
+      S.emergencyOpen = true;
+    }
+    if (r === 'R08' || m === 'emergency') {
+      S.emergencyOpen = true;
+    }
+    if (z === 'D' || m === 'access_fail' || r === 'R07' || /刷卡|门禁/.test(msg)) {
+      S.intrusionAlarmActive = true;
+      S.accessLocked = true;
+      if (S.updateAccessScreen) S.updateAccessScreen('LOCKED', alert.device || 'R07 异常刷卡锁定');
+    }
+    if (z === 'P' || /产线|PLC|VIB-P/.test(alert.device || '') || /产线/.test(msg)) {
+      if (W.setLineAlarm) W.setLineAlarm('P1', true);
+    }
+
+    if (W.refreshDynamicScreens) W.refreshDynamicScreens();
+    if (W.refreshHeatmap) W.refreshHeatmap();
+  }
+
+  function clearLinkage() {
+    var S = W.state || {};
+    S.coldAlarmActive = false;
+    S.coldDoorTarget = null;
+    S.fireAlarmActive = false;
+    S.intrusionAlarmActive = false;
+    S.accessLocked = false;
+    S.emergencyOpen = false;
+    if (S.updateAccessScreen) S.updateAccessScreen('IDLE', '等待员工刷卡…');
+    if (W.setLineRunning) {
+      W.setLineRunning('P1', true);
+      W.setLineRunning('P2', true);
+    }
+    if (W.refreshDynamicScreens) W.refreshDynamicScreens();
+    if (W.refreshHeatmap) W.refreshHeatmap();
+  }
+
   function clear() {
     var sc = scene();
     rings.forEach(function (r) {
@@ -134,7 +178,15 @@ import { WH } from './namespace.js';
     });
     rings = [];
     lastPulse = Object.create(null);
+    clearLinkage();
   }
 
-  W.IOT = { pulse: pulse, clear: clear, zones: ZONES };
+  W.IOT = {
+    pulse: pulse,
+    focusTarget: focusTarget,
+    applyLinkage: applyLinkage,
+    clearLinkage: clearLinkage,
+    clear: clear,
+    zones: ZONES
+  };
 })(WH);
