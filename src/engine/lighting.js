@@ -16,9 +16,9 @@ import { WH } from './namespace.js';
       sunInt: 2.1,
       hemiSky: 0xc2ddf2,
       hemiGround: 0x3a3f38,
-      hemiInt: 0.38,
+      hemiInt: 0.2,
       ambColor: 0xb9d1e4,
-      ambInt: 0.14,
+      ambInt: 0.06,
       fillColor: 0xb8d7ef,
       fillInt: 0.34,
       fogColor: 0xb6cad8,
@@ -109,10 +109,12 @@ import { WH } from './namespace.js';
   var pmremGen = null;
   var pmremCache = {};
   var swMode = false;
+  var realEnvOnDay = false;
   var skyMesh = null;
   var sunSprite = null;
 
   function buildPMREM(p, name) {
+    if (name === 'day' && realEnvOnDay && ctx) { ctx.scene.environment = pmremCache.day.texture; return; }
     if (swMode || !ctx || !pmremGen) return;
     if (pmremCache[name]) {
       ctx.scene.environment = pmremCache[name].texture;
@@ -366,6 +368,12 @@ import { WH } from './namespace.js';
     },
     getPreset: function () {
       return currentPreset;
+    },
+    /* 真实 HDRI 环境（Poly Haven）：仅用于晴昼，提供真实天空反射与间接光 */
+    setRealEnv: function (envTex) {
+      pmremCache.day = { texture: envTex };
+      realEnvOnDay = true;
+      if (ctx && currentPreset === 'day') ctx.scene.environment = envTex;
     }
   };
 })(WH);

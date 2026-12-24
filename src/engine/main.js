@@ -917,6 +917,7 @@ import { createPost } from './post.js';
         var reqQ = q.get('quality');
         var initQuality = (reqQ && QUALITY[reqQ]) ? reqQ : (isSoftwareGL ? 'eco' : 'high');
         applyQuality(initQuality, true);
+        if (W.REAL) W.REAL.load(renderer, scene);
 
         var startView = VIEWS.filter(function (v) { return v.id === q.get('view'); })[0] || VIEWS[0];
         setMode(q.get('mode') === 'god' ? 'god' : 'fp', true);

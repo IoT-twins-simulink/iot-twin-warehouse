@@ -50,7 +50,7 @@ import { WH } from './namespace.js';
   var tRaisedN = tex.get('raisedFloorNormal');
 
   W.mat = {
-    ground:      std(tex.get('grass'), 0x9a9c88, 0.96, 0.0, { envMapIntensity: 0.45 }),
+    ground:      std(tex.get('grass'), 0x5a8f45, 0.96, 0.0, { envMapIntensity: 0.45 }),
     yard:        std(tex.get('yardMap'), 0xffffff, 0.90, 0.04, { envMapIntensity: 0.55 }),
     floor:       std(tConcrete, 0xffffff, 0.78, 0.04, {
       normalMap: tConcreteN, normalScale: new T.Vector2(0.45, 0.45),

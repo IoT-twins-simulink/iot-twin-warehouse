@@ -14,4 +14,5 @@ import './dashboard.js';
 import './entities.js';
 import './installer.js';
 import './iotlink.js';
+import './realtex.js';
 import './main.js';
