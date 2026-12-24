@@ -227,6 +227,22 @@ pub fn alerts_reset(state: State<'_, Arc<AppState>>) {
     state.clear_alerts();
 }
 
+#[tauri::command]
+pub fn alerts_rules_get() -> Vec<alerts::AlertRule> {
+    alerts::get_rules()
+}
+
+#[tauri::command]
+pub fn alerts_rules_set(rules: Vec<alerts::AlertRule>) {
+    alerts::set_rules(rules);
+}
+
+#[tauri::command]
+pub fn alerts_ack(id: u64, state: State<'_, Arc<AppState>>) -> bool {
+    let st = (*state).clone();
+    alerts::ack_alert(&st, id)
+}
+
 /* ---------------- 历史数据 ---------------- */
 
 #[tauri::command]

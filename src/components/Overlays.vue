@@ -11,8 +11,8 @@
   <div id="loading" class="loading">
     <div class="loading-inner">
       <div class="loading-mark">◈</div>
-      <div class="loading-title">智慧仓储中心</div>
-      <div class="loading-sub">FIRST-PERSON DIGITAL TWIN · V4.1 · VUE / TAURI</div>
+      <div class="loading-title">智慧数字工厂</div>
+      <div class="loading-sub">FIRST-PERSON DIGITAL TWIN · V6.0 · VUE / TAURI</div>
       <div class="loading-bar"><i></i></div>
       <div class="loading-step" id="loadingStep">正在构建几何…</div>
     </div>

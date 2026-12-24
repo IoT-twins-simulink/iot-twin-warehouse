@@ -1,27 +1,32 @@
 /* ============================================================
- * useIot — 数据接入桥（Vue 3 组合式函数）
+ * useIot — V6.0 数据接入桥（Vue 3 组合式函数）
  *
- * 三条数据通道，接口一致：
- *   A) Tauri / Rust : WebSocket / TCP / 本地串口（仿真平台虚拟设备）
- *   B) 浏览器降级   : 原生 WebSocket + Web Serial
- *
- * 每一帧数据统一走 appendLog()：
- *   1) console.log 打印  2) 响应式日志列表（DataConsole.vue）
- *   3) JSON 遥测联动右侧环境读数 / 机房大屏 / 3D 场景光环
- *   4) Rust 侧同时落盘 + 告警规则 + SQLite 历史库
+ * 1) Tauri / Rust（WS / TCP / 串口）与浏览器降级（WS / Web Serial）双端一致；
+ * 2) 浏览器端集成 RuleEngine（12 条联动规则）与 BrowserHistoryStore（查询/统计/CSV）；
+ * 3) 对接 Rust 后端全部 command（含 history_stats / history_recent / open_log_dir /
+ *    set_autostart / autostart_enabled / alerts_rules_get / alerts_rules_set / alerts_ack）；
+ * 4) 实时同步 3D 场景：安装设备绑定更新、执行器物理联动、动态看板与温度热力图。
  * ============================================================ */
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { ENV_FIELDS, explicitLevel, parseTelemetry } from './protocol';
+import { explicitLevel, parseTelemetry } from './protocol';
+import { ZONES_META } from './factoryMeta.js';
+import { BrowserHistoryStore, RuleEngine, buildDrillPayload } from './rules';
 
 const IN_TAURI = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 const MAX_LINES = 400;
-const MAX_ALERTS = 50;
+const MAX_ALERTS = 80;
 const DEFAULT_WS = 'ws://127.0.0.1:9001';
 const DEFAULT_TCP = '127.0.0.1:8000';
 
-/* ---------------- 小工具 ---------------- */
+const METRIC_DOM_MAP = [
+  { metric: 'temp', id: 'envA', unit: ' ℃' },
+  { metric: 'cold', id: 'envB', unit: ' ℃' },
+  { metric: 'humidity', id: 'envH', unit: ' %' },
+  { metric: 'pm25', id: 'envP', unit: ' μg/m³' }
+];
+
 function pad(n, w) { n = String(n); while (n.length < (w || 2)) n = '0' + n; return n; }
 function stamp() {
   const d = new Date();
@@ -33,11 +38,34 @@ function nowTag() {
     pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
 }
 function demoPayload() {
-  const zones = ['A', 'B', 'C', 'D', 'E', 'F'];
+  const zones = ['A', 'B', 'C', 'D', 'E', 'F', 'P', 'Q', 'M'];
   const zone = zones[Math.floor(Math.random() * zones.length)];
-  return '{"device":"TEMP-' + zone + '01","zone":"' + zone + '","temp":' + (21.8 + Math.random() * 1.4).toFixed(1) +
-    ',"humidity":' + (52 + Math.floor(Math.random() * 6)) +
-    ',"pm25":' + (24 + Math.floor(Math.random() * 12)) + ',"ts":"' + new Date().toISOString() + '"}';
+  const temp = zone === 'B' ? +(3.8 + Math.random() * 1.4).toFixed(1) : +(21.8 + Math.random() * 2.2).toFixed(1);
+  const body = {
+    device: (zone === 'B' ? 'COLD-' : 'TEMP-') + zone + '01',
+    zone,
+    humidity: 50 + Math.floor(Math.random() * 10),
+    pm25: 22 + Math.floor(Math.random() * 14),
+    co2: 410 + Math.floor(Math.random() * 160),
+    ts: new Date().toISOString()
+  };
+  if (zone === 'B') body.cold = temp;
+  else body.temp = temp;
+  return JSON.stringify(body);
+}
+
+function initialZoneTelemetry() {
+  const obj = {};
+  ZONES_META.forEach((z) => {
+    obj[z.id] = {
+      temp: z.baseTemp,
+      cold: z.id === 'B' ? z.baseTemp : undefined,
+      humidity: z.baseHum,
+      pm25: 28,
+      co2: 420
+    };
+  });
+  return obj;
 }
 
 export function useIot() {
@@ -53,8 +81,19 @@ export function useIot() {
   const alerts = ref([]);
   const latestAlert = ref(null);
   const historyPoints = ref([]);
+  const historyStats = reactive({ count: 0, min: 0, max: 0, avg: 0 });
+  const historyRecentRows = ref([]);
+  const selectedMetric = ref('temp');
+  const zoneTelemetry = reactive(initialZoneTelemetry());
+  const autostart = ref(false);
+  const selectedDevice = ref(null);
+  const activeDrill = ref('');
+  const lightPreset = ref('day');
 
-  /* 跨渲染保持的可变状态 */
+  const ruleEngine = new RuleEngine();
+  const browserHistory = new BrowserHistoryStore();
+  const rules = ref(ruleEngine.getRules());
+
   let lastId = 0;
   const seen = Object.create(null);
   const buffer = [];
@@ -67,16 +106,38 @@ export function useIot() {
   let historyTimer = null;
   let unlistens = [];
   let pollTimer = null;
+  let busAttached = false;
 
-  /* 浏览器降级后端状态 */
   const b = {
     ws: null, wsOpen: false, ports: [], port: null, reader: null,
     writer: null, closing: false, connected: false, portName: '', baud: 9600
   };
 
-  /* ---------------- 遥测 → 场景 / 读数 ---------------- */
+  function syncGlobals() {
+    try {
+      if (window.WH) {
+        window.WH.TELEMETRY = zoneTelemetry;
+        window.WH.ALERTS = alerts.value;
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  function pushAlertEntry(a) {
+    latestAlert.value = a;
+    alerts.value = [a].concat(alerts.value).slice(0, MAX_ALERTS);
+    syncGlobals();
+    try {
+      if (window.WH && window.WH.IOT) {
+        window.WH.IOT.pulse(a.device, a.zone, a.level);
+        if (window.WH.IOT.applyLinkage) window.WH.IOT.applyLinkage(a);
+      }
+    } catch (err) { /* ignore */ }
+    if (alertTimer) clearTimeout(alertTimer);
+    alertTimer = setTimeout(() => { latestAlert.value = null; alertTimer = null; }, 6500);
+  }
+
   function writeEnv(t) {
-    ENV_FIELDS.forEach((field) => {
+    METRIC_DOM_MAP.forEach((field) => {
       const value = t.metrics[field.metric];
       if (typeof value !== 'number' || !Number.isFinite(value)) return;
       const el = document.getElementById(field.id);
@@ -86,26 +147,62 @@ export function useIot() {
     });
   }
 
+  function updateZoneState(t) {
+    const z = t.zone && zoneTelemetry[t.zone]
+      ? t.zone
+      : (typeof t.metrics.cold === 'number' ? 'B' : 'A');
+    const bucket = zoneTelemetry[z];
+    if (!bucket) return;
+    if (typeof t.metrics.temp === 'number') bucket.temp = t.metrics.temp;
+    if (typeof t.metrics.cold === 'number') {
+      bucket.cold = t.metrics.cold;
+      if (z === 'B') bucket.temp = t.metrics.cold;
+    }
+    if (typeof t.metrics.humidity === 'number') bucket.humidity = t.metrics.humidity;
+    if (typeof t.metrics.pm25 === 'number') bucket.pm25 = t.metrics.pm25;
+    if (typeof t.metrics.co2 === 'number') bucket.co2 = t.metrics.co2;
+    syncGlobals();
+  }
+
   function handleTelemetry(text, src) {
     const t = parseTelemetry(text);
     if (!t) return;
 
     writeEnv(t);
+    updateZoneState(t);
+
     try {
       if (window.WH && window.WH.state) window.WH.state.hasRealData = true;
-    } catch (e) { /* 场景尚未就绪 */ }
+    } catch (e) { /* ignore */ }
 
     const level = explicitLevel(t);
     try {
       if (window.WH && window.WH.IOT) window.WH.IOT.pulse(t.device, t.zone, level);
-    } catch (e) { /* 场景尚未就绪 */ }
+      if (window.WH && window.WH.INSTALL && window.WH.INSTALL.updateFromTelemetry) {
+        window.WH.INSTALL.updateFromTelemetry(t);
+      }
+      if (window.WH && window.WH.refreshHeatmap) window.WH.refreshHeatmap();
+    } catch (e) { /* ignore */ }
 
-    /* 大屏是 CanvasTexture 重绘 + 纹理上传，高频数据必须节流 */
+    if (!IN_TAURI) {
+      browserHistory.record(t);
+      const fired = ruleEngine.evaluate(t);
+      if (fired.length) {
+        rules.value = ruleEngine.getRules();
+        fired.forEach((a) => {
+          pushAlertEntry(a);
+          appendLog('ALERT', 'WARN', `[${a.level}] ${a.device} · ${a.metric}=${a.value ?? '-'} · ${a.message}`);
+        });
+      }
+      loadHistory();
+    }
+
     const now = Date.now();
-    if (now - lastDashRefresh > 1500) {
+    if (now - lastDashRefresh > 1400) {
       lastDashRefresh = now;
       try {
         if (window.WH && window.WH.DASH && window.WH.DASH.refresh) window.WH.DASH.refresh();
+        if (window.WH && window.WH.refreshDynamicScreens) window.WH.refreshDynamicScreens();
       } catch (e) { /* ignore */ }
     }
 
@@ -135,7 +232,6 @@ export function useIot() {
     while (box.children.length > 5) box.removeChild(box.lastChild);
   }
 
-  /* 连续 5 帧真实数据后自动接管，避免演示模拟值覆盖真实读数 */
   function noteRealFrame() {
     if (dataMode.value === 'live' || autoLiveDone) return;
     realFrames++;
@@ -148,7 +244,6 @@ export function useIot() {
     }, 1500);
   }
 
-  /* ---------------- 日志中枢 ---------------- */
   function appendLog(src, dir, text, id) {
     text = String(text === undefined || text === null ? '' : text);
     if (text.length > 4096) text = text.slice(0, 4096) + ' …[截断]';
@@ -178,7 +273,6 @@ export function useIot() {
     if (dir === 'RX' && src !== 'ALERT') handleTelemetry(text, src);
   }
 
-  /* ---------------- 状态 ---------------- */
   function localStatus() {
     return {
       ws_connected: b.wsOpen,
@@ -187,7 +281,7 @@ export function useIot() {
       ws_url: DEFAULT_WS,
       tcp_addr: '',
       serial_port: b.portName,
-      log_path: '浏览器模式 · 日志在控制台，可导出 .log'
+      log_path: '浏览器模式 · 内存历史与规则引擎已启用'
     };
   }
   function applyStatus(s) { if (s) Object.assign(status, s); }
@@ -224,10 +318,7 @@ export function useIot() {
   }
 
   function bSerialList() {
-    if (!navigator.serial) {
-      appendLog('SERIAL', 'ERR', '当前环境不支持 Web Serial；请用 Tauri 客户端，或在 Edge/Chrome 的 localhost 页面打开');
-      return Promise.resolve([]);
-    }
+    if (!navigator.serial) return Promise.resolve([]);
     return navigator.serial.getPorts().then((list) => {
       b.ports = list;
       return list.map((p, i) => {
@@ -308,16 +399,29 @@ export function useIot() {
       case 'tcp_connect':
       case 'tcp_disconnect':
       case 'tcp_send':
-        return Promise.reject(new Error('浏览器模式不支持 TCP，请使用 Tauri 桌面客户端'));
-      case 'alerts_recent': return Promise.resolve([]);
-      case 'alerts_reset': return Promise.resolve();
-      case 'history_query': return Promise.resolve([]);
-      case 'history_clear': return Promise.resolve();
+        return Promise.reject(new Error('浏览器模式不支持原生 TCP，请使用 Tauri 桌面客户端'));
+      case 'alerts_recent': return Promise.resolve(alerts.value);
+      case 'alerts_reset':
+        alerts.value = [];
+        ruleEngine.reset();
+        rules.value = ruleEngine.getRules();
+        return Promise.resolve();
+      case 'alerts_rules_get': return Promise.resolve(ruleEngine.getRules());
+      case 'alerts_rules_set':
+        if (Array.isArray(args.rules)) {
+          ruleEngine.setRules(args.rules);
+          rules.value = ruleEngine.getRules();
+        }
+        return Promise.resolve();
+      case 'alerts_ack': return Promise.resolve(true);
+      case 'history_query': return Promise.resolve(browserHistory.query(args.metric || 'temp', args.minutes || 60, args.limit || 80));
+      case 'history_recent': return Promise.resolve(browserHistory.recent(args.limit || 50));
+      case 'history_stats': return Promise.resolve(browserHistory.stats(args.metric || 'temp', args.minutes || 60));
+      case 'history_clear': browserHistory.clear(); return Promise.resolve();
       default: return Promise.reject(new Error('浏览器模式不支持命令：' + cmd));
     }
   }
 
-  /* ---------------- invoke / 状态刷新 / 命令调用 ---------------- */
   function invokeCmd(cmd, args) {
     return IN_TAURI ? invoke(cmd, args || {}) : browserInvoke(cmd, args);
   }
@@ -368,6 +472,14 @@ export function useIot() {
     alerts.value = [];
     latestAlert.value = null;
     historyPoints.value = [];
+    Object.assign(historyStats, { count: 0, min: 0, max: 0, avg: 0 });
+    historyRecentRows.value = [];
+    activeDrill.value = '';
+    ruleEngine.reset();
+    browserHistory.clear();
+    rules.value = ruleEngine.getRules();
+    syncGlobals();
+
     if (IN_TAURI) {
       invoke('alerts_reset').catch(() => { });
       invoke('history_clear').catch(() => { });
@@ -375,28 +487,73 @@ export function useIot() {
     if (!silent) {
       appendLog('SYS', 'INFO', '数据源模式：' + (next === 'live' ? '实时' : next === 'mixed' ? '混合' : '演示'));
     }
-    setTimeout(loadHistory, 300);
+    setTimeout(loadHistory, 250);
   }
 
-  /* ---------------- 历史数据 / 曲线 ---------------- */
+  /* ---------------- 历史数据 / 统计 / CSV ---------------- */
   function loadHistory() {
-    if (!IN_TAURI) return;
-    invoke('history_query', { metric: 'temp', minutes: 60, limit: 80 })
-      .then((points) => {
-        if (!Array.isArray(points) || points.length < 2) return;
+    const metric = selectedMetric.value || 'temp';
+    if (!IN_TAURI) {
+      const points = browserHistory.query(metric, 60, 80);
+      const st = browserHistory.stats(metric, 60);
+      Object.assign(historyStats, st);
+      historyRecentRows.value = browserHistory.recent(20);
+      if (points.length >= 2) {
         historyPoints.value = points;
         try { if (window.WH && window.WH.setSparkSeries) window.WH.setSparkSeries(points); } catch (e) { /* ignore */ }
+      } else {
+        historyPoints.value = [];
+        try { if (window.WH && window.WH.state) window.WH.state.hasRealSpark = false; } catch (e) { /* ignore */ }
+      }
+      return;
+    }
+
+    invoke('history_query', { metric, minutes: 60, limit: 80 })
+      .then((points) => {
+        if (Array.isArray(points) && points.length >= 2) {
+          historyPoints.value = points;
+          try { if (window.WH && window.WH.setSparkSeries) window.WH.setSparkSeries(points); } catch (e) { /* ignore */ }
+        } else {
+          historyPoints.value = [];
+          try { if (window.WH && window.WH.state) window.WH.state.hasRealSpark = false; } catch (e) { /* ignore */ }
+        }
       })
       .catch(() => { });
+
+    invoke('history_stats', { metric, minutes: 60 })
+      .then((st) => { if (st) Object.assign(historyStats, st); })
+      .catch(() => { });
+
+    invoke('history_recent', { limit: 20 })
+      .then((rows) => { if (Array.isArray(rows)) historyRecentRows.value = rows; })
+      .catch(() => { });
   }
+
+  function selectMetric(metric) {
+    selectedMetric.value = metric || 'temp';
+    try { if (window.WH && window.WH.state) window.WH.state.hasRealSpark = false; } catch (e) { /* ignore */ }
+    loadHistory();
+  }
+
   function clearHistory() {
     historyPoints.value = [];
+    Object.assign(historyStats, { count: 0, min: 0, max: 0, avg: 0 });
+    historyRecentRows.value = [];
+    browserHistory.clear();
     if (IN_TAURI) invoke('history_clear').catch(() => { });
     appendLog('SYS', 'INFO', '历史数据已清空');
   }
+
   async function exportHistory() {
     if (!IN_TAURI) {
-      appendLog('SYS', 'ERR', '浏览器模式暂不支持历史导出，请在桌面端使用');
+      const res = browserHistory.exportCsv(120);
+      const blob = new Blob([res.csv], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'history_' + nowTag() + '.csv';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+      appendLog('SYS', 'INFO', '历史 CSV 已导出（' + res.count + ' 行，浏览器下载）');
       return;
     }
     try {
@@ -413,7 +570,149 @@ export function useIot() {
     }
   }
 
-  /* ---------------- 部署方案 ---------------- */
+  /* ---------------- 规则管理 / 告警处置 / 演练 ---------------- */
+  function updateRule(rulePatch) {
+    if (!rulePatch || !rulePatch.id) return;
+    ruleEngine.updateRule(rulePatch.id, rulePatch);
+    rules.value = ruleEngine.getRules();
+    if (IN_TAURI) {
+      invoke('alerts_rules_set', { rules: rules.value }).catch(() => { });
+    }
+    appendLog('SYS', 'INFO', `规则 ${rulePatch.id} 已更新`);
+  }
+
+  function ackAlert(id) {
+    const target = alerts.value.find((a) => a.id === id);
+    if (target) target.acked = true;
+    if (latestAlert.value && latestAlert.value.id === id) latestAlert.value = null;
+    syncGlobals();
+    if (IN_TAURI) invoke('alerts_ack', { id }).catch(() => { });
+    const hasPending = alerts.value.some((a) => !a.acked);
+    if (!hasPending) {
+      activeDrill.value = '';
+      try { if (window.WH && window.WH.IOT && window.WH.IOT.clearLinkage) window.WH.IOT.clearLinkage(); } catch (e) { /* ignore */ }
+    }
+    try { if (window.WH && window.WH.DASH) window.WH.DASH.refresh(); } catch (e) { /* ignore */ }
+  }
+
+  function triggerDrill(kind) {
+    activeDrill.value = kind;
+    const text = buildDrillPayload(kind);
+    call('inject_demo', { text });
+    const zoneMap = { cold: 'B', fire: 'F', access: 'D', line: 'P' };
+    try {
+      if (window.WH && window.WH.IOT) {
+        window.WH.IOT.applyLinkage({ zone: zoneMap[kind], metric: kind, ruleId: kind === 'cold' ? 'R02' : kind === 'fire' ? 'R04' : kind === 'access' ? 'R07' : 'R05' });
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  function clearDrill() {
+    activeDrill.value = '';
+    latestAlert.value = null;
+    alerts.value.forEach((a) => { a.acked = true; });
+    syncGlobals();
+    try {
+      if (window.WH && window.WH.IOT && window.WH.IOT.clearLinkage) window.WH.IOT.clearLinkage();
+      if (window.WH && window.WH.DASH) window.WH.DASH.refresh();
+    } catch (e) { /* ignore */ }
+    appendLog('SYS', 'INFO', '已解除场景联动演练，设备与设施恢复正常态');
+  }
+
+  function injectAlarmTest() {
+    const payload = JSON.stringify({
+      device: 'TEMP-A01',
+      zone: 'A',
+      temp: 34.6,
+      humidity: 58,
+      pm25: 42,
+      alarm: true,
+      level: 'P1',
+      message: 'A区库温 34.6℃ 超上限测试告警',
+      ts: new Date().toISOString()
+    });
+    call('inject_demo', { text: payload });
+  }
+
+  /* ---------------- 桌面原生命令对接 ---------------- */
+  function openLogDir() {
+    if (!IN_TAURI) {
+      appendLog('SYS', 'INFO', '浏览器模式下请在页面下方控制台查看日志或导出 .log');
+      return;
+    }
+    invoke('open_log_dir').catch((e) => appendLog('SYS', 'ERR', '定位日志失败：' + (e.message || e)));
+  }
+
+  function toggleAutostart() {
+    if (!IN_TAURI) return;
+    const next = !autostart.value;
+    invoke('set_autostart', { enabled: next })
+      .then(() => {
+        autostart.value = next;
+        appendLog('SYS', 'INFO', '开机自启已' + (next ? '开启' : '关闭'));
+      })
+      .catch((e) => appendLog('SYS', 'ERR', '设置自启失败：' + (e.message || e)));
+  }
+
+  /* ---------------- 3D 设备检查器与镜头联动 ---------------- */
+  function focusTarget(device, zone) {
+    try {
+      if (window.WH && window.WH.IOT && window.WH.IOT.focusTarget) {
+        window.WH.IOT.focusTarget(device || '', zone || '');
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  function updateSelectedDevice(patch) {
+    if (!selectedDevice.value) return;
+    try {
+      if (window.WH && window.WH.INSTALL && window.WH.INSTALL.updateDevice) {
+        window.WH.INSTALL.updateDevice(selectedDevice.value.id, patch);
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  function removeSelectedDevice() {
+    if (!selectedDevice.value) return;
+    try {
+      if (window.WH && window.WH.INSTALL && window.WH.INSTALL.removeById) {
+        window.WH.INSTALL.removeById(selectedDevice.value.id);
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  function undoInstall() {
+    try {
+      if (window.WH && window.WH.INSTALL && window.WH.INSTALL.undo) {
+        window.WH.INSTALL.undo();
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  function setLightPreset(preset) {
+    lightPreset.value = preset;
+    try {
+      if (window.WH && window.WH.LIGHT && window.WH.LIGHT.setPreset) {
+        window.WH.LIGHT.setPreset(preset);
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  function attachEngine() {
+    if (busAttached) return;
+    const wh = window.WH;
+    if (!wh || !wh.bus) return;
+    busAttached = true;
+    wh.bus.on('device:selected', (rec) => {
+      selectedDevice.value = rec || null;
+    });
+    wh.bus.on('light:preset', (p) => {
+      if (p) lightPreset.value = p;
+    });
+    syncGlobals();
+  }
+
+  /* ---------------- 部署方案导出 / 导入 / 重置 / 日志导出 ---------------- */
   async function exportDeployment() {
     const wh = window.WH;
     if (!wh || !wh.INSTALL || !wh.INSTALL.exportJSON) {
@@ -483,10 +782,18 @@ export function useIot() {
     dataMode.value = 'demo';
     alerts.value = [];
     latestAlert.value = null;
+    activeDrill.value = '';
+    selectedDevice.value = null;
     historyPoints.value = [];
+    Object.assign(historyStats, { count: 0, min: 0, max: 0, avg: 0 });
+    historyRecentRows.value = [];
     logs.value = [];
     buffer.length = 0;
     rxCount.value = 0;
+    ruleEngine.reset();
+    browserHistory.clear();
+    rules.value = ruleEngine.getRules();
+    syncGlobals();
     if (IN_TAURI) {
       invoke('alerts_reset').catch(() => { });
       invoke('history_clear').catch(() => { });
@@ -494,7 +801,6 @@ export function useIot() {
     appendLog('SYS', 'INFO', '已重置：设备部署 / 日志 / 历史 / 告警 / 视角');
   }
 
-  /* ---------------- 日志导出 ---------------- */
   async function exportLog() {
     const text = buffer.join('\r\n') + '\r\n';
     if (IN_TAURI) {
@@ -523,7 +829,6 @@ export function useIot() {
     }
   }
 
-  /* ---------------- 对外动作 ---------------- */
   const actions = {
     wsConnect: (url) => call('ws_connect', { url: (url || '').trim() }),
     wsDisconnect: () => call('ws_disconnect', {}),
@@ -537,8 +842,22 @@ export function useIot() {
     serialAdd,
     refreshPorts,
     injectDemo: () => call('inject_demo', { text: demoPayload() }),
+    injectAlarmTest,
     setDataMode: (mode) => applyDataMode(mode, false),
     dismissAlert: () => { latestAlert.value = null; },
+    selectMetric,
+    updateRule,
+    ackAlert,
+    triggerDrill,
+    clearDrill,
+    openLogDir,
+    toggleAutostart,
+    focusTarget,
+    updateSelectedDevice,
+    removeSelectedDevice,
+    undoInstall,
+    setLightPreset,
+    attachEngine,
     loadHistory,
     clearHistory,
     exportHistory,
@@ -550,7 +869,6 @@ export function useIot() {
       logs.value = [];
       buffer.length = 0;
       rxCount.value = 0;
-      /* 不重置 lastId：避免 Rust 增量轮询重放旧数据 */
     },
     togglePause: () => {
       paused.value = !paused.value;
@@ -558,9 +876,9 @@ export function useIot() {
     }
   };
 
-  /* ---------------- 启动 ---------------- */
   onMounted(() => {
     appendLog('SYS', 'INFO', '数据接入控制台已启动 · 后端 = ' + (IN_TAURI ? 'TAURI / RUST' : 'BROWSER / FALLBACK'));
+    syncGlobals();
 
     if (IN_TAURI) {
       appendLog('SYS', 'INFO', 'Rust 侧同步写入 iot_data.log / history.db 并 println! 输出到启动终端');
@@ -574,11 +892,7 @@ export function useIot() {
 
       listen('iot://alert', (e) => {
         const p = (e && e.payload) || {};
-        latestAlert.value = p;
-        alerts.value = [p].concat(alerts.value).slice(0, MAX_ALERTS);
-        try { if (window.WH && window.WH.IOT) window.WH.IOT.pulse(p.device, p.zone, p.level); } catch (err) { /* ignore */ }
-        if (alertTimer) clearTimeout(alertTimer);
-        alertTimer = setTimeout(() => { latestAlert.value = null; alertTimer = null; }, 6000);
+        pushAlertEntry(p);
       }).then((u) => { if (unlistens) unlistens.push(u); else u(); });
 
       pollTimer = setInterval(() => {
@@ -589,20 +903,32 @@ export function useIot() {
       }, 800);
 
       invoke('alerts_recent', { limit: 20 })
-        .then((list) => { if (Array.isArray(list)) alerts.value = list; })
+        .then((list) => { if (Array.isArray(list)) { alerts.value = list; syncGlobals(); } })
+        .catch(() => { });
+
+      invoke('alerts_rules_get')
+        .then((list) => {
+          if (Array.isArray(list) && list.length) {
+            ruleEngine.setRules(list);
+            rules.value = ruleEngine.getRules();
+          }
+        })
+        .catch(() => { });
+
+      invoke('autostart_enabled')
+        .then((enabled) => { autostart.value = !!enabled; })
         .catch(() => { });
 
       loadHistory();
-      historyTimer = setInterval(loadHistory, 12000);
+      historyTimer = setInterval(loadHistory, 8000);
     } else {
-      appendLog('SYS', 'INFO', '浏览器降级模式：WebSocket 原生 API，串口 Web Serial；TCP 需使用桌面客户端');
+      appendLog('SYS', 'INFO', '浏览器全功能模式：12 条规则引擎 + 内存历史库 + CSV 导出已就绪');
       applyStatus(localStatus());
     }
 
     refreshPorts();
     refreshStatus();
 
-    /* 调试 / 演示快捷参数：?demo=1 / ?autows=1 / ?autotcp=127.0.0.1:8000 */
     const qs = new URLSearchParams(window.location.search || '');
     if (qs.get('demo') === '1') setTimeout(() => actions.injectDemo(), 700);
     const autoWs = qs.get('autows');
@@ -620,12 +946,13 @@ export function useIot() {
     unlistens = null;
   });
 
-  /* reactive() 会自动解包内层 ref：消费方直接 iot.logs / iot.rxCount 取值 */
   return reactive({
     mode: IN_TAURI ? 'TAURI / RUST' : 'BROWSER / FALLBACK',
     isTauri: IN_TAURI,
     logs, rxCount, paused, status, ports,
-    dataMode, alerts, latestAlert, historyPoints,
+    dataMode, alerts, latestAlert,
+    historyPoints, historyStats, historyRecentRows, selectedMetric,
+    zoneTelemetry, rules, autostart, selectedDevice, activeDrill, lightPreset,
     actions
   });
 }

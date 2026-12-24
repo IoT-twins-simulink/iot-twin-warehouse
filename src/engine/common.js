@@ -1,13 +1,9 @@
 /* ============================================================
- * ES Module 化改造：保留原 IIFE 结构，THREE / WH 命名空间改为显式 import。
- * 依赖顺序由 src/engine/start.js 统一保证。
+ * common.js — V6.0 工业级 PBR 共享材质库、几何工具、AO 阴影与动态屏幕
  * ============================================================ */
 import * as THREE from 'three';
 import { WH } from './namespace.js';
-/* ============================================================
- * common.js — 共享材质库、几何工具、场景状态与注册表
- * 所有模块挂到同一个 WH 命名空间，避免 ES module 在 file:// 下的 CORS 限制。
- * ============================================================ */
+
 (function (W) {
   'use strict';
   var T = THREE;
@@ -17,8 +13,8 @@ import { WH } from './namespace.js';
   function std(map, color, rough, metal, extra) {
     var p = {
       color: color === undefined ? 0xffffff : color,
-      roughness: rough === undefined ? 0.8 : rough,
-      metalness: metal === undefined ? 0.05 : metal
+      roughness: rough === undefined ? 0.76 : rough,
+      metalness: metal === undefined ? 0.08 : metal
     };
     if (map) p.map = map;
     if (extra) for (var k in extra) p[k] = extra[k];
@@ -26,94 +22,168 @@ import { WH } from './namespace.js';
   }
   function emit(color, strength) {
     return new T.MeshStandardMaterial({
-      color: color, emissive: color,
+      color: color,
+      emissive: color,
       emissiveIntensity: strength === undefined ? 1.2 : strength,
-      roughness: 0.4, metalness: 0
+      roughness: 0.38,
+      metalness: 0.05
     });
   }
 
   var tConcrete = tex.get('concrete');
-  var tBump = tex.get('bump');
+  var tConcreteN = tex.get('concreteNormal');
+  var tConcreteR = tex.get('concreteRough');
   var tCorr = tex.get('corrugated');
+  var tCorrN = tex.get('corrugatedNormal');
+  var tCorrR = tex.get('corrugatedRough');
   var tRoof = tex.get('roof');
+  var tRoofN = tex.get('roofNormal');
   var tCarton = tex.get('carton');
+  var tCartonN = tex.get('cartonNormal');
   var tWood = tex.get('wood');
+  var tWoodN = tex.get('woodNormal');
   var tContainer = tex.get('container');
+  var tContainerN = tex.get('containerNormal');
+  var tColdPanel = tex.get('coldPanel');
+  var tColdPanelN = tex.get('coldPanelNormal');
+  var tRaised = tex.get('raisedFloor');
+  var tRaisedN = tex.get('raisedFloorNormal');
 
   W.mat = {
-    ground:      std(tex.get('grass'), 0xffffff, 1, 0),
-    yard:        std(tex.get('yardMap'), 0xffffff, 0.98, 0),
-    floor:       std(tConcrete, 0xffffff, 0.93, 0.02,
-                     { bumpMap: tBump, bumpScale: 0.032 }),
-    floorMark:   std(tex.get('floorMarkings'), 0xffffff, 0.9, 0,
-                     { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
-    wallOuter:   std(tCorr, 0xc2d0da, 0.72, 0.28),
-    wallInner:   std(tCorr, 0xdfe7eb, 0.78, 0.18),
-    wallCold:    std(null, 0xd7e7ef, 0.62, 0.08),
-    roof:        std(tRoof, 0xa9bac6, 0.6, 0.42, { side: T.DoubleSide }),
-    skylight:    std(null, 0xbfe3f2, 0.16, 0.05,
-                     { transparent: true, opacity: 0.42, side: T.DoubleSide }),
-    steel:       std(null, 0x74838e, 0.45, 0.72),
-    steelDark:   std(null, 0x3c4c58, 0.5, 0.7),
-    beam:        std(null, 0x546b7c, 0.55, 0.62),
-    column:      std(null, 0x8b9aa5, 0.5, 0.6),
-    orange:      std(null, 0xe0701c, 0.55, 0.28),
-    rackBlue:    std(null, 0x2b5f9e, 0.55, 0.35),
-    carton:      std(tCarton, 0xffffff, 0.92, 0),
-    cartonAlt:   std(tCarton, 0xc9d8df, 0.92, 0),
-    wood:        std(tWood, 0xffffff, 0.88, 0),
-    // 缠绕膜改为不透明：几百个实例的透明层是最大的 overdraw 来源
-    wrap:        std(null, 0xbac9d2, 0.58, 0.04),
-    container:   std(tContainer, 0xffffff, 0.68, 0.3),
-    container2:  std(tContainer, 0xddb0a0, 0.68, 0.3),
-    container3:  std(tContainer, 0xb7d3c0, 0.68, 0.3),
-    white:       std(null, 0xe6ecef, 0.72, 0.05),
-    offWhite:    std(null, 0xcfd7da, 0.8, 0.05),
-    glass:       std(null, 0x8ec9e6, 0.12, 0.12,
-                     { transparent: true, opacity: 0.26, side: T.DoubleSide, depthWrite: false }),
-    // 高窗/车窗用实色深蓝：避免整圈窗带参与透明排序
-    glassDark:   std(null, 0x1b3a52, 0.24, 0.28),
-    rubber:      std(null, 0x20252a, 0.95, 0.02),
-    dark:        std(null, 0x2a3238, 0.7, 0.3),
-    yellow:      std(null, 0xf0bb27, 0.7, 0.1),
-    yellowDark:  std(null, 0x31322c, 0.9, 0.05),
-    red:         std(null, 0xc23b2f, 0.62, 0.15),
-    pipeRed:     std(null, 0x8f322a, 0.74, 0.14),
-    green:       std(null, 0x2f9e6a, 0.65, 0.12),
-    blue:        std(null, 0x2b6fae, 0.6, 0.2),
-    concrete:    std(null, 0xb4b9bb, 0.95, 0.02),
-    curb:        std(null, 0xc3c7c8, 0.95, 0.02),
-    skin:        std(null, 0xd9a986, 0.9, 0),
-    vest:        std(null, 0xf2c132, 0.85, 0),
-    helmet:      std(null, 0xf5f2e9, 0.6, 0.05),
-    cyan:        emit(0x35c5f1, 1.5),
+    ground:      std(tex.get('grass'), 0x5a8f45, 0.96, 0.0, { envMapIntensity: 0.45 }),
+    yard:        std(tex.get('yardMap'), 0xffffff, 0.90, 0.04, { envMapIntensity: 0.55 }),
+    floor:       std(tConcrete, 0xffffff, 0.78, 0.04, {
+      normalMap: tConcreteN, normalScale: new T.Vector2(0.45, 0.45),
+      roughnessMap: tConcreteR, envMapIntensity: 0.85
+    }),
+    floorMark:   std(tex.get('floorMarkings'), 0xffffff, 0.86, 0.0, {
+      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2
+    }),
+    wallOuter:   std(tCorr, 0xc3ccd2, 0.62, 0.35, {
+      normalMap: tCorrN, normalScale: new T.Vector2(0.55, 0.55),
+      roughnessMap: tCorrR, envMapIntensity: 0.9
+    }),
+    wallInner:   std(tCorr, 0xd8e0e5, 0.68, 0.24, {
+      normalMap: tCorrN, normalScale: new T.Vector2(0.45, 0.45),
+      roughnessMap: tCorrR, envMapIntensity: 0.85
+    }),
+    wallCold:    std(tColdPanel, 0xd2dce3, 0.55, 0.14, {
+      normalMap: tColdPanelN, normalScale: new T.Vector2(0.4, 0.4),
+      envMapIntensity: 0.8
+    }),
+    raisedFloor: std(tRaised, 0xffffff, 0.64, 0.20, {
+      normalMap: tRaisedN, normalScale: new T.Vector2(0.45, 0.45),
+      envMapIntensity: 1.0
+    }),
+    roof:        std(tRoof, 0x8e9aa2, 0.52, 0.48, {
+      normalMap: tRoofN, normalScale: new T.Vector2(0.45, 0.45),
+      side: T.DoubleSide, envMapIntensity: 0.95
+    }),
+    skylight:    new T.MeshPhysicalMaterial({
+      color: 0xaed2e4, roughness: 0.14, metalness: 0.05, reflectivity: 0.8,
+      transparent: true, opacity: 0.42, side: T.DoubleSide, envMapIntensity: 1.2
+    }),
+    steel:       std(null, 0x6c7983, 0.34, 0.82, { envMapIntensity: 1.15 }),
+    steelDark:   std(null, 0x343f48, 0.42, 0.78, { envMapIntensity: 1.05 }),
+    beam:        std(null, 0x475866, 0.44, 0.72, { envMapIntensity: 1.0 }),
+    column:      std(null, 0x6f7c86, 0.42, 0.68, { envMapIntensity: 1.0 }),
+    orange:      std(null, 0xc4571c, 0.48, 0.32, { envMapIntensity: 0.85 }),
+    rackBlue:    std(null, 0x1f4470, 0.44, 0.42, { envMapIntensity: 0.9 }),
+    carton:      std(tCarton, 0xffffff, 0.88, 0.0, {
+      normalMap: tCartonN, normalScale: new T.Vector2(0.35, 0.35)
+    }),
+    cartonAlt:   std(tCarton, 0xd0dadf, 0.88, 0.0, {
+      normalMap: tCartonN, normalScale: new T.Vector2(0.35, 0.35)
+    }),
+    wood:        std(tWood, 0xffffff, 0.86, 0.0, {
+      normalMap: tWoodN, normalScale: new T.Vector2(0.45, 0.45)
+    }),
+    wrap:        std(null, 0xb7c5ce, 0.36, 0.08, { envMapIntensity: 1.1 }),
+    container:   std(tContainer, 0xffffff, 0.56, 0.42, {
+      normalMap: tContainerN, normalScale: new T.Vector2(0.55, 0.55), envMapIntensity: 0.95
+    }),
+    container2:  std(tContainer, 0xcfa596, 0.56, 0.42, {
+      normalMap: tContainerN, normalScale: new T.Vector2(0.55, 0.55), envMapIntensity: 0.95
+    }),
+    container3:  std(tContainer, 0xa8c2b2, 0.56, 0.42, {
+      normalMap: tContainerN, normalScale: new T.Vector2(0.55, 0.55), envMapIntensity: 0.95
+    }),
+    white:       std(null, 0xdbe2e6, 0.62, 0.08),
+    offWhite:    std(null, 0xc3cbd0, 0.72, 0.06),
+    glass:       new T.MeshPhysicalMaterial({
+      color: 0x9ec5d8, roughness: 0.08, metalness: 0.08, reflectivity: 0.9,
+      transparent: true, opacity: 0.30, side: T.DoubleSide, depthWrite: false, envMapIntensity: 1.45
+    }),
+    glassDark:   new T.MeshPhysicalMaterial({
+      color: 0x162938, roughness: 0.08, metalness: 0.22,
+      clearcoat: 1.0, clearcoatRoughness: 0.06, envMapIntensity: 1.6
+    }),
+    rubber:      std(null, 0x1d2125, 0.92, 0.02),
+    dark:        std(null, 0x262d33, 0.62, 0.35),
+    yellow:      std(null, 0xd49b1a, 0.56, 0.14),
+    yellowDark:  std(null, 0x2a2c28, 0.88, 0.06),
+    red:         std(null, 0x9e2d26, 0.54, 0.20),
+    pipeRed:     std(null, 0x822822, 0.58, 0.22),
+    green:       std(null, 0x2c754d, 0.62, 0.14),
+    blue:        std(null, 0x275a82, 0.50, 0.28, { envMapIntensity: 0.95 }),
+    concrete:    std(null, 0x949a9e, 0.92, 0.02),
+    curb:        std(null, 0xa8aeb2, 0.90, 0.02),
+    skin:        std(null, 0xd2a282, 0.82, 0.0),
+    vest:        std(null, 0xdca822, 0.78, 0.04),
+    helmet:      std(null, 0xeae6dc, 0.42, 0.08),
+    cyan:        emit(0x35c5f1, 1.35),
     cyanDim:     emit(0x1d7fa8, 0.7),
-    amber:       emit(0xffab2e, 1.5),
-    greenLed:    emit(0x45d6a0, 1.6),
-    redLed:      emit(0xff5345, 1.6),
-    lamp:        emit(0xfff2d6, 1.8),
-    headlight:   emit(0xfff6dd, 2.2),
-    taillight:   emit(0xe2402f, 1.6)
+    amber:       emit(0xf5a028, 1.4),
+    greenLed:    emit(0x3cd196, 1.45),
+    redLed:      emit(0xf24b3e, 1.5),
+    lamp:        emit(0xfff0d2, 0.85),
+    headlight:   emit(0xfff5db, 1.6),
+    taillight:   emit(0xd83828, 1.4)
   };
 
-  /* 接触阴影：动态车辆/人员不进 shadow map，改用柔和贴片代替。
-     这样整张阴影图完全静态，可冻结，每帧省掉一整趟阴影渲染。 */
+  /* ---------------- 接触阴影 & 地面 AO 阴影带 ---------------- */
   (function () {
-    var c = document.createElement('canvas'); c.width = c.height = 128;
+    var c = document.createElement('canvas');
+    c.width = c.height = 128;
     var g = c.getContext('2d');
     var rg = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    rg.addColorStop(0, 'rgba(0,0,0,0.62)');
-    rg.addColorStop(0.55, 'rgba(0,0,0,0.30)');
+    rg.addColorStop(0, 'rgba(0,0,0,0.64)');
+    rg.addColorStop(0.55, 'rgba(0,0,0,0.32)');
     rg.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
+    g.fillStyle = rg;
+    g.fillRect(0, 0, 128, 128);
     W.mat.contactShadow = new T.MeshBasicMaterial({
-      map: new T.CanvasTexture(c), transparent: true, opacity: 0.55,
-      depthWrite: false, side: T.DoubleSide, color: 0x1a2a38
+      map: new T.CanvasTexture(c), transparent: true, opacity: 0.56,
+      depthWrite: false, side: T.DoubleSide, color: 0x101820
+    });
+
+    var ac = document.createElement('canvas');
+    ac.width = 64; ac.height = 64;
+    var ag = ac.getContext('2d');
+    var lg = ag.createLinearGradient(0, 0, 0, 64);
+    lg.addColorStop(0, 'rgba(0,0,0,0)');
+    lg.addColorStop(0.5, 'rgba(0,0,0,0.42)');
+    lg.addColorStop(1, 'rgba(0,0,0,0)');
+    ag.fillStyle = lg;
+    ag.fillRect(0, 0, 64, 64);
+    W.mat.aoStrip = new T.MeshBasicMaterial({
+      map: new T.CanvasTexture(ac), transparent: true, opacity: 0.45,
+      depthWrite: false, side: T.DoubleSide
     });
   })();
+
   W.contactShadow = function (w, d, x, z, parent) {
     var m = W.plane(w, d, W.mat.contactShadow, x, 0.035, z, parent);
-    m.castShadow = false; m.receiveShadow = false;
+    m.castShadow = false;
+    m.receiveShadow = false;
+    return m;
+  };
+
+  W.aoStrip = function (w, d, x, y, z, parent, rotY) {
+    var m = W.plane(w, d, W.mat.aoStrip, x, y, z, parent);
+    if (rotY) m.rotation.z = rotY;
+    m.castShadow = false;
+    m.receiveShadow = false;
     return m;
   };
 
@@ -136,16 +206,18 @@ import { WH } from './namespace.js';
     return m;
   };
   W.cyl = function (r1, r2, h, mat, x, y, z, parent, seg, cast) {
-    var m = new T.Mesh(new T.CylinderGeometry(r1, r2, h, seg || 12), mat);
+    var m = new T.Mesh(W.geo.cyl(r1, r2, h, seg || 12), mat);
     m.position.set(x || 0, y || 0, z || 0);
-    m.castShadow = cast !== false; m.receiveShadow = true;
+    m.castShadow = cast !== false;
+    m.receiveShadow = true;
     if (parent) parent.add(m);
     return m;
   };
   W.sphere = function (r, mat, x, y, z, parent, seg) {
     var m = new T.Mesh(W.geo.sphere(r, seg || 12), mat);
     m.position.set(x || 0, y || 0, z || 0);
-    m.castShadow = true; m.receiveShadow = true;
+    m.castShadow = true;
+    m.receiveShadow = true;
     if (parent) parent.add(m);
     return m;
   };
@@ -158,15 +230,16 @@ import { WH } from './namespace.js';
     return m;
   };
   W.group = function (name, parent) {
-    var g = new T.Group(); g.name = name || '';
+    var g = new T.Group();
+    g.name = name || '';
     if (parent) parent.add(g);
     return g;
   };
-  // 标牌：一块双面可读的板
   W.sign = function (title, sub, w, h, x, y, z, parent, rotY, opt) {
-    var mat = new T.MeshStandardMaterial({ map: tex.sign(title, sub, opt), roughness: 0.7, metalness: 0.1, side: T.DoubleSide });
+    var mat = new T.MeshStandardMaterial({ map: tex.sign(title, sub, opt), roughness: 0.55, metalness: 0.16, side: T.DoubleSide });
     var m = new T.Mesh(W.geo.plane(w, h), mat);
-    m.position.set(x, y, z); m.rotation.y = rotY || 0;
+    m.position.set(x, y, z);
+    m.rotation.y = rotY || 0;
     if (parent) parent.add(m);
     return m;
   };
@@ -177,9 +250,22 @@ import { WH } from './namespace.js';
       emissive: 0x2a5f80, emissiveIntensity: 0.65, roughness: 0.35, side: T.DoubleSide
     });
     var m = new T.Mesh(W.geo.plane(w, h), mat);
-    m.position.set(x, y, z); m.rotation.y = rotY || 0;
+    m.position.set(x, y, z);
+    m.rotation.y = rotY || 0;
     if (parent) parent.add(m);
     return m;
+  };
+  W.dynamicScreen = function (kind, w, h, x, y, z, parent, rotY, cw, ch) {
+    var dyn = tex.dynamicScreen(kind, cw, ch);
+    var mat = new T.MeshStandardMaterial({
+      map: dyn.texture, emissiveMap: dyn.texture,
+      emissive: 0xffffff, emissiveIntensity: 0.72, roughness: 0.32, metalness: 0.1, side: T.DoubleSide
+    });
+    var m = new T.Mesh(W.geo.plane(w, h), mat);
+    m.position.set(x, y, z);
+    m.rotation.y = rotY || 0;
+    if (parent) parent.add(m);
+    return { mesh: m, update: dyn.update };
   };
   W.line = function (points, color, opacity, parent) {
     var g = new T.BufferGeometry().setFromPoints(points);
@@ -189,9 +275,7 @@ import { WH } from './namespace.js';
     return l;
   };
 
-  /* ---------------- 柔性线缆：多条管道合并为一个网格 ----------------
-   * paths: [{ pts: [[x,y,z], ...], color: 0x.., r: 0.012 }]
-   * 全部线缆只产生 1 个 draw call；顶点色区分电源（红）/ 信号（青）。 */
+  /* ---------------- 柔性线缆：多条管道合并为一个网格 ---------------- */
   W.tubeMesh = function (paths, opt) {
     opt = opt || {};
     var radial = opt.radial || 4;
@@ -258,16 +342,18 @@ import { WH } from './namespace.js';
     return mesh;
   };
 
-  /* ---------------- 径向光晕贴图（设备强调用） ---------------- */
+  /* ---------------- 径向光晕贴图 ---------------- */
   W.glowTexture = (function () {
-    var c = document.createElement('canvas'); c.width = c.height = 128;
+    var c = document.createElement('canvas');
+    c.width = c.height = 128;
     var g = c.getContext('2d');
     var rg = g.createRadialGradient(64, 64, 0, 64, 64, 64);
     rg.addColorStop(0, 'rgba(255,255,255,0.95)');
     rg.addColorStop(0.32, 'rgba(255,255,255,0.45)');
     rg.addColorStop(0.66, 'rgba(255,255,255,0.12)');
     rg.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
+    g.fillStyle = rg;
+    g.fillRect(0, 0, 128, 128);
     var t = new T.CanvasTexture(c);
     t.minFilter = T.LinearFilter;
     return t;
@@ -275,14 +361,27 @@ import { WH } from './namespace.js';
 
   /* ---------------- 全局状态与注册表 ---------------- */
   W.state = {
-    layers: { roof: false, shell: true, sensors: true, flow: true, traffic: true, labels: true },
-    animators: [],       // function(t, dt)
-    hotspots: [],        // { id, pos:Vector3, title, tag, body, stats }
+    layers: { roof: false, shell: true, sensors: true, flow: true, traffic: true, labels: true, heatmap: false },
+    animators: [],
+    hotspots: [],
     roofGroup: null,
     shellMats: [],
     sensorGroup: null,
     flowGroup: null,
     trafficGroup: null,
+    heatmapGroup: null,
+    nightLights: [],
+    coldScreens: [],
+    opsScreen: null,
+    envSignA: null,
+    fireSprinklers: null,
+    fireAlarmActive: false,
+    intrusionAlarmActive: false,
+    coldDoorTarget: null,
+    lineState: {
+      P1: { running: true, alarm: false, lamps: [] },
+      P2: { running: true, alarm: false, lamps: [] }
+    },
     paused: false,
     time: 0
   };
@@ -291,11 +390,9 @@ import { WH } from './namespace.js';
     W.state.hotspots.push({ id: id, pos: pos, title: title, tag: tag, body: body, stats: stats || [] });
   };
   W.rnd = tex.rnd;
-  // 区间随机
   W.rr = function (a, b) { return a + tex.rnd() * (b - a); };
   W.pick = function (arr) { return arr[Math.floor(tex.rnd() * arr.length) % arr.length]; };
 
-  /* 事件总线：3D 场景里的联动动作（刷卡、开门、告警）通知 HUD 更新 */
   W.bus = {
     map: {},
     on: function (evt, fn) { (this.map[evt] = this.map[evt] || []).push(fn); },

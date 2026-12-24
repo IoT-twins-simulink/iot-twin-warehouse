@@ -21,7 +21,7 @@
       <button class="q-btn" data-q="balanced" type="button" aria-pressed="false">均衡</button>
       <button class="q-btn" data-q="eco" type="button" aria-pressed="false">省电</button>
       <span class="sep">/</span>
-      <span>六大功能区 · 五网融合 · 设备实景贴图 · WS / SERIAL 数据接入</span>
+      <span>九大功能区 · 五网融合 · PBR 工业写实 · WS / TCP / SERIAL 数据接入</span>
     </div>
   </footer>
 </template>

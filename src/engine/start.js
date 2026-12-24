@@ -4,6 +4,7 @@
 import './namespace.js';
 import './textures.js';
 import './common.js';
+import './lighting.js';
 import './devices.js';
 import './sprites.js';
 import './environment.js';
@@ -13,4 +14,5 @@ import './dashboard.js';
 import './entities.js';
 import './installer.js';
 import './iotlink.js';
+import './realtex.js';
 import './main.js';

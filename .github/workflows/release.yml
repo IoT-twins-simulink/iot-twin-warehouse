@@ -1,37 +1,194 @@
-name: Desktop Release
+name: GitHub 在线编译与桌面安装包发布
 
 on:
-  workflow_dispatch:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: '选择目标平台'
+        required: true
+        default: 'windows-linux'
+        type: choice
+        options:
+          - windows-only
+          - windows-linux
+          - all
+      publish_release:
+        description: '构建完成后创建 GitHub Release'
+        required: true
+        default: false
+        type: boolean
+      release_tag:
+        description: '发布 Tag（如 v6.0.0；留空则按 run-<id> 生成）'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
+  prepare:
+    name: 解析构建矩阵
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+      should_release: ${{ steps.set-matrix.outputs.should_release }}
+      tag: ${{ steps.set-matrix.outputs.tag }}
+    steps:
+      - id: set-matrix
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            PLAT="all"
+            SHOULD_REL="true"
+            TAG="${{ github.ref_name }}"
+          else
+            PLAT="${{ inputs.platforms }}"
+            SHOULD_REL="${{ inputs.publish_release }}"
+            TAG="${{ inputs.release_tag }}"
+            if [ -z "$TAG" ]; then
+              TAG="v6.0.0-build.${{ github.run_number }}"
+            fi
+          fi
+
+          WIN='{"os":"windows-latest","label":"windows-x64"}'
+          LNX='{"os":"ubuntu-latest","label":"linux-x64"}'
+          MAC='{"os":"macos-latest","label":"macos-arm64"}'
+
+          if [ "$PLAT" = "windows-only" ]; then
+            MATRIX="{\"include\":[${WIN}]}"
+          elif [ "$PLAT" = "windows-linux" ]; then
+            MATRIX="{\"include\":[${WIN},${LNX}]}"
+          else
+            MATRIX="{\"include\":[${WIN},${LNX},${MAC}]}"
+          fi
+
+          echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+          echo "should_release=$SHOULD_REL" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
   build:
-    name: 构建桌面安装包
-    runs-on: windows-latest
-    permissions:
-      contents: write
+    name: 构建安装包 (${{ matrix.label }})
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: 切换为官方镜像源
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("fs");
+            if (fs.existsSync(".npmrc")) fs.unlinkSync(".npmrc");
+            if (fs.existsSync(".cargo/config.toml")) fs.unlinkSync(".cargo/config.toml");
+            if (fs.existsSync("package-lock.json")) {
+              const s = fs.readFileSync("package-lock.json", "utf8");
+              fs.writeFileSync("package-lock.json", s.replaceAll("https://registry.npmmirror.com/", "https://registry.npmjs.org/"));
+            }
+          '
+
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22'
           cache: npm
+
+      - name: 安装前端依赖并校验
+        run: npm ci && npm run lint && npm run typecheck
+
+      - name: 安装 Linux 桌面构建依赖
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libudev-dev \
+            patchelf
+
       - uses: dtolnay/rust-toolchain@stable
+
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      - run: npm ci
-      - uses: tauri-apps/tauri-action@v0
+          key: release-${{ matrix.label }}
+
+      - name: 编译 Tauri 桌面应用
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          NO_STRIP: 'true'
+        run: npm run tauri:build
+
+      - name: 收集安装包并生成 SHA256 校验摘要
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          find src-tauri/target/release/bundle -type f \( \
+            -name '*.exe' -o -name '*.msi' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' -o -name '*.app.tar.gz' \
+          \) -exec cp -v {} release-assets/ \;
+          APP_VER=$(node -p "require('./package.json').version")
+          if [ "${{ matrix.os }}" = "windows-latest" ] && [ -f "src-tauri/target/release/iot-twin-warehouse.exe" ]; then
+            cp -v "src-tauri/target/release/iot-twin-warehouse.exe" "release-assets/iot-twin-warehouse-v${APP_VER}-windows-x64-portable.exe"
+          fi
+          ls -lh release-assets
+          (
+            cd release-assets
+            if command -v sha256sum >/dev/null 2>&1; then
+              sha256sum * > "SHA256SUMS-${{ matrix.label }}.txt"
+            else
+              shasum -a 256 * > "SHA256SUMS-${{ matrix.label }}.txt"
+            fi
+          )
+          cat "release-assets/SHA256SUMS-${{ matrix.label }}.txt"
+
+      - name: 上传构建产物 (${{ matrix.label }})
+        uses: actions/upload-artifact@v4
         with:
-          args: --bundles nsis,msi
-      - uses: actions/upload-artifact@v4
+          name: installer-${{ matrix.label }}
+          path: release-assets/
+          retention-days: 30
+
+  release:
+    name: 发布 GitHub Release
+    needs: [prepare, build]
+    if: needs.prepare.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: 下载全部平台安装包
+        uses: actions/download-artifact@v4
         with:
-          name: warehouse-twin-installer
-          path: |
-            src-tauri/target/release/bundle/nsis/*.exe
-            src-tauri/target/release/bundle/msi/*.msi
-          if-no-files-found: error
+          pattern: installer-*
+          path: release-all
+          merge-multiple: true
+
+      - name: 汇总全平台 SHA256SUMS.txt
+        run: |
+          cd release-all
+          cat SHA256SUMS-*.txt > SHA256SUMS.txt
+          rm -f SHA256SUMS-*.txt
+          ls -lh
+
+      - name: 发布 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: "智慧数字工厂数字孪生 ${{ needs.prepare.outputs.tag }}"
+          generate_release_notes: true
+          files: release-all/*
